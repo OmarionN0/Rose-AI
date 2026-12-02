@@ -23,11 +23,7 @@
 #  
 
 
-
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-#
-# ollama_handler.py - Local AI Integration for Project ROSE
+# ollama.py - Local AI integration for Project ROSE
 #
 # Uses Ollama for free, offline AI conversations
 
@@ -36,16 +32,16 @@ import json
 
 
 class OllamaHandler:
-    def __init__(self, model="phi3:mini"):
+    def __init__(self, model="qwen2.5:0.5b"):
         """
         Initialize the Ollama AI handler.
         
         Args:
-            model: The Ollama model to use (default: llama3.2:3b)
+            model: The Ollama model to use (default: qwen2.5:0.5b)
         """
-        self.model = model  # MY model name
-        self.conversation_history = []  # MY conversation list
-        self.max_history = 2  # Keeps the last 6 exchanges
+        self.model = model
+        self.conversation_history = []
+        self.max_history = 2  # Number of recent exchanges kept as context
         
         # System prompt for cybersecurity focus
         self.system_prompt = """You are ROSE (Raspberry Operated Speech Engine), a voice-activated cybersecurity assistant.
@@ -121,7 +117,7 @@ You help with:
             return "AI is not available. Please install Ollama and download a model."
         
         try:
-            # Build the conversation context stores in a list
+            # Build the conversation context
             messages = []
             
             # Add system prompt
@@ -170,7 +166,7 @@ You help with:
                 "content": response
             })
             
-            # Keep history manageable using an if statement with the length of the convo
+            # Trim history to the most recent exchanges
             if len(self.conversation_history) > self.max_history * 2:
                 self.conversation_history = self.conversation_history[-self.max_history * 2:]
             

@@ -13,7 +13,7 @@
 import sys
 from datetime import datetime
 from voice import VoiceHandler
-from ollama import OllamaHandler  # FIXED: correct import
+from ollama import OllamaHandler
 
 
 def main():
@@ -80,27 +80,6 @@ def main():
                         rose.speak("Conversation history cleared.")
                     else:
                         rose.speak("AI is not available.")
-                
-                elif "check for updates" in command or "check updates" in command:
-                    rose.speak("Checking for updates...")
-                    has_updates, version = updater.check_for_updates()
-                    if has_updates:
-                        rose.speak(f"Updates available. Version {version}. Say update rose to install.")
-                    else:
-                        rose.speak("You're running the latest version.")
-                
-                elif "update rose" in command or "update yourself" in command:
-                    rose.speak("Starting update process. Creating backup...")
-                    success = updater.perform_update()
-                    if success:
-                        rose.speak("Update complete! I need to restart. Shutting down now.")
-                        break
-                    else:
-                        rose.speak("Update failed. I'm still running the old version.")
-                
-                elif "what version" in command or "your version" in command:
-                    version = updater.get_current_version()
-                    rose.speak(f"I'm running version {version}.")
                 
                 elif "exit" in command or "goodbye" in command or "shut down" in command:
                     rose.speak("Understood. Rose shutting down. Goodbye.")
