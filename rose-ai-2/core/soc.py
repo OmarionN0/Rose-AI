@@ -4,6 +4,7 @@ import json
 import socket
 import sqlite3
 import time
+from typing import Literal
 from collections import Counter
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
@@ -149,3 +150,47 @@ def sensor_status():
     with database() as db:
         latest = db.execute("SELECT MAX(created),COUNT(*) FROM events WHERE category='suricata'").fetchone()
     return {"sensor_alerts": latest[1], "last_alert_at": latest[0], "sensor_connected": None, "note": "Alert receipt does not establish current sensor connectivity."}
+
+# Windows host telemetry is submitted by a separately started, opt-in collector.
+class WindowsConnection(BaseModel):
+    protocol: Literal["tcp", "udp"]
+    local_address: str = Field(max_length=64)
+    local_port: int = Field(ge=0, le=65535)
+    remote_address: str = Field(default="", max_length=64)
+    remote_port: int = Field(default=0, ge=0, le=65535)
+    state: str = Field(default="", max_length=40)
+    pid: int = Field(ge=0)
+
+class WindowsSnapshot(BaseModel):
+    hostname: str = Field(min_length=1, max_length=120)
+    collected_at: float = Field(gt=0)
+    connections: list[WindowsConnection] = Field(max_length=2000)
+
+@router.post("/windows/snapshot", status_code=201)
+def windows_snapshot(snapshot: WindowsSnapshot):
+    now = time.time()
+    if abs(now - snapshot.collected_at) > 600:
+        raise HTTPException(422, "Snapshot timestamp must be within ten minutes")
+    for conn in snapshot.connections:
+        for address in (conn.local_address, conn.remote_address):
+            if address and address not in ("*", "0.0.0.0"):
+                try:
+                    ipaddress.ip_address(address.split("%")[0])
+                except ValueError:
+                    raise HTTPException(422, "Connection address must be a valid IP")
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execute("INSERT INTO windows_snapshots(collected,hostname,payload) VALUES(?,?,?)", (snapshot.collected_at, snapshot.hostname, snapshot.model_dump_json()))
+        db.execute("DELETE FROM windows_snapshots WHERE id NOT IN (SELECT id FROM windows_snapshots ORDER BY id DESC LIMIT 120)")
+    return {"stored": True, "connections": len(snapshot.connections)}
+
+@router.get("/windows/latest")
+def windows_latest():
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
+        row = db.execute("SELECT payload FROM windows_snapshots ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        return {"connected": False, "reason": "No Windows snapshots received"}
+    data = json.loads(row[0])
+    age = max(0, time.time() - data["collected_at"])
+    return {"connected": age < 90, "age_seconds": round(age), "hostname": data["hostname"], "collected_at": data["collected_at"], "connection_count": len(data["connections"]), "connections": data["connections"][:200], "truncated": len(data["connections"]) > 200}
