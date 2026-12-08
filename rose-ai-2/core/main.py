@@ -97,3 +97,8 @@ def decide_approval(approval_id: str, request: ApprovalDecision):
         raise HTTPException(404, "Approval not found")
     except ValueError as exc:
         raise HTTPException(409, str(exc))
+
+
+# SOC routes are read-only and use the same bearer-token authorization.
+from .soc import router as soc_router
+app.include_router(soc_router)
