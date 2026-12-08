@@ -33,12 +33,13 @@ def local_endpoint():
 
 
 def chat(prompt: str) -> dict:
-    model = os.getenv("ROSE_OLLAMA_MODEL", "qwen3:8b")
+    model = os.getenv("ROSE_OLLAMA_MODEL", "qwen3:4b")
     if not model or len(model) > 100 or any(c.isspace() for c in model):
         raise OllamaError("Invalid Ollama model name")
     payload = json.dumps({
         "model": model,
         "stream": False,
+        "think": False,
         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
         "options": {"temperature": 0.3, "num_predict": 768},
     }).encode()
