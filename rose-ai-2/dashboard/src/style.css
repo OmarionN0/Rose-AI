@@ -61,3 +61,25 @@ body{background:#010103}
 @media(max-width:850px){.cinematic-hero{min-height:450px}.cinematic-copy{padding-left:32px}.floating-status{gap:9px}.float-module{padding:15px 12px}.float-module strong{font-size:11px}}
 @media(max-width:620px){.workspace{padding:15px 13px 45px}.cinematic-hero{height:auto;min-height:710px;display:flex;flex-direction:column;justify-content:flex-start}.cinematic-copy{padding:48px 24px 0;width:100%}.cinematic-copy h1{font-size:clamp(36px,10vw,51px)}.cinematic-copy>p{font-size:13px;max-width:330px}.cinematic-meta{margin-top:25px}.cinematic-object{height:350px;flex-shrink:0}.black-sphere{width:260px;height:260px;min-width:260px;min-height:260px}.cinematic-corner{bottom:14px;right:15px;font-size:8px}.floating-status{grid-template-columns:1fr}.float-module{padding:15px}.float-module strong{font-size:13px}.cinematic-hero:after{display:none}}
 @media(prefers-reduced-motion:reduce){.black-sphere{animation:none;transition:none}.float-module,.cinematic-cta{transition:none}}
+
+
+/* AIPTM PHOENIX — full-size artwork with restrained dimensional rotation */
+.cinematic-hero{background:radial-gradient(ellipse 58% 64% at 72% 45%,#1d0802 0%,#080302 37%,transparent 72%),#000}
+.cinematic-hero:after{background:linear-gradient(90deg,transparent,#ff8b2829,transparent)}
+.cinematic-copy h1 span{color:#c8c8c8}
+.cinematic-eyebrow .signal-dot{background:#ff8b2a;box-shadow:0 0 14px #ff5c14}
+.cinematic-cta{background:linear-gradient(120deg,#f7f5f2,#f0bd90);border-color:#ffcb9d}
+.cinematic-cta:hover{box-shadow:0 14px 35px #ff641b3b}
+.phoenix-stage{isolation:isolate;perspective:1400px}
+.phoenix-aura{position:absolute;inset:6%;border-radius:50%;background:radial-gradient(ellipse,#e54a0a28,transparent 65%);filter:blur(34px);animation:phoenix-breathe 7s ease-in-out infinite}
+.phoenix-rotation{width:min(100%,750px);aspect-ratio:900/706;position:relative;display:grid;place-items:center;transform:rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));transform-style:preserve-3d;transition:transform .35s ease;animation:phoenix-float 8s ease-in-out infinite;filter:drop-shadow(0 0 24px #ff6a1528)}
+.phoenix-sigil{width:100%;height:100%;object-fit:contain;display:block;mix-blend-mode:screen;mask-image:radial-gradient(ellipse 68% 75% at 50% 49%,#000 56%,transparent 99%)}
+.sigil-fallback{display:none;color:#ff8b36;align-items:center;justify-content:center;flex-direction:column;gap:20px;text-shadow:0 0 24px #ff6a21;font-size:30px;letter-spacing:.2em}
+.sigil-missing .sigil-fallback{display:flex}
+.phoenix-ground{position:absolute;bottom:9%;width:72%;height:10%;border-radius:50%;background:radial-gradient(ellipse,#ff671b35,transparent 72%);filter:blur(22px);z-index:-1}
+.float-symbol{color:#e6d9cd}
+.float-module:hover{border-color:#fa9d594f}
+@keyframes phoenix-float{0%,100%{translate:0 0}50%{translate:0 -13px}}
+@keyframes phoenix-breathe{0%,100%{opacity:.45;transform:scale(.95)}50%{opacity:.9;transform:scale(1.05)}}
+@media(max-width:620px){.phoenix-rotation{width:115%;max-width:440px}.cinematic-object{overflow:hidden}}
+@media(prefers-reduced-motion:reduce){.phoenix-rotation,.phoenix-aura{animation:none;transition:none}}
