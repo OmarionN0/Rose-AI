@@ -108,3 +108,44 @@ def overview():
         rows = db.execute("SELECT severity,COUNT(*) FROM events GROUP BY severity").fetchall()
         count = db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
     return {"events": count, "by_severity": dict(rows), "capture_active": False, "firewall_control_active": False, "vpn_monitor_active": False, "mode": "read_only_manual_ingestion"}
+
+# Ingest Suricata EVE alerts from an explicitly configured local sensor.
+# This endpoint accepts normalized records, not commands or scan requests.
+class SensorAlert(BaseModel):
+    sensor: str = Field(min_length=1, max_length=80)
+    signature: str = Field(min_length=1, max_length=400)
+    source: str = Field(default="", max_length=120)
+    destination: str = Field(default="", max_length=120)
+    severity: str = Field(pattern="^(info|low|medium|high|critical)$")
+    signature_id: int | None = Field(default=None, ge=0)
+    observed_at: float | None = None
+
+class SensorBatch(BaseModel):
+    alerts: list[SensorAlert] = Field(min_length=1, max_length=250)
+
+@router.post("/sensor/alerts", status_code=201)
+def ingest_sensor_alerts(batch: SensorBatch):
+    now = time.time()
+    values = []
+    for alert in batch.alerts:
+        if alert.observed_at is not None and not (0 < alert.observed_at <= now + 300):
+            raise HTTPException(422, "Invalid observation timestamp")
+        for address in (alert.source, alert.destination):
+            if address:
+                try:
+                    ipaddress.ip_address(address)
+                except ValueError:
+                    raise HTTPException(422, "Sensor addresses must be valid IPs")
+        summary = f"[{alert.sensor}] {alert.signature}"
+        if alert.signature_id is not None:
+            summary += f" (SID {alert.signature_id})"
+        values.append((alert.observed_at or now, "suricata", alert.severity, alert.source, alert.destination, summary[:600]))
+    with database() as db:
+        db.executemany("INSERT INTO events(created,category,severity,source,destination,summary) VALUES(?,?,?,?,?,?)", values)
+    return {"ingested": len(values), "source": "suricata", "note": "Alerts ingested from a configured sensor; no active scanning or blocking."}
+
+@router.get("/sensor/status")
+def sensor_status():
+    with database() as db:
+        latest = db.execute("SELECT MAX(created),COUNT(*) FROM events WHERE category='suricata'").fetchone()
+    return {"sensor_alerts": latest[1], "last_alert_at": latest[0], "sensor_connected": None, "note": "Alert receipt does not establish current sensor connectivity."}
