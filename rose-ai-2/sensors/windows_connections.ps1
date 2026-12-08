@@ -1,0 +1,29 @@
+# R.O.S.E. Windows connection sensor (read-only, opt-in).
+# Run in Windows PowerShell (not WSL) with ROSE_AI_TOKEN configured.
+param(
+  [ValidateRange(5,3600)][int]$IntervalSeconds = 30,
+  [switch]$Once
+)
+$ErrorActionPreference = "Stop"
+$endpoint = "http://127.0.0.1:8010/soc/windows/snapshot"
+$token = [Environment]::GetEnvironmentVariable("ROSE_AI_TOKEN")
+if ([string]::IsNullOrEmpty($token) -or $token.Length -lt 32) {
+  throw "Set ROSE_AI_TOKEN to the same 32+ character token as R.O.S.E. backend."
+}
+Write-Host "R.O.S.E. Windows sensor: read-only TCP/UDP connection metadata; Ctrl+C to stop."
+do {
+  try {
+    $tcp = @(Get-NetTCPConnection -ErrorAction Stop | Select-Object -First 1800 | ForEach-Object {
+      @{ protocol="tcp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=[string]$_.RemoteAddress; remote_port=[int]$_.RemotePort; state=[string]$_.State; pid=[int]$_.OwningProcess }
+    })
+    $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Select-Object -First 200 | ForEach-Object {
+      @{ protocol="udp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=""; remote_port=0; state="listening"; pid=[int]$_.OwningProcess }
+    })
+    $payload = @{ hostname=$env:COMPUTERNAME; collected_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); connections=@($tcp)+@($udp) } | ConvertTo-Json -Depth 5 -Compress
+    $result = Invoke-RestMethod -Uri $endpoint -Method Post -Headers @{ Authorization="Bearer $token" } -ContentType "application/json" -Body $payload -TimeoutSec 10
+    Write-Host ("Sent {0} connection records at {1}" -f $result.connections, (Get-Date -Format "HH:mm:ss"))
+  } catch {
+    Write-Warning ("Sensor upload failed: " + $_.Exception.Message + ". Confirm WSL backend is reachable on Windows localhost.")
+  }
+  if (-not $Once) { Start-Sleep -Seconds $IntervalSeconds }
+} while (-not $Once)
