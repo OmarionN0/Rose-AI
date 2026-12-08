@@ -73,7 +73,9 @@ def main():
                     print(f"Delivery failed; stopping to avoid silently losing alerts: {exc}")
                     raise SystemExit(1)
             if not args.follow:
-                break
+                if not line:
+                    break
+                continue
             if not batch:
                 time.sleep(2)
 
