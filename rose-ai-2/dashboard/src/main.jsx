@@ -21,6 +21,7 @@ function App() {
   const [sidebar, setSidebar] = useState(false);
   const [settings, setSettings] = useState(false);
   const [health, setHealth] = useState('checking');
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const endRef = useRef(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
@@ -59,7 +60,7 @@ function App() {
   const pending = approvals.filter(a => a.status === 'pending').length;
 
   return <div className="app">
-    <div className="ambient ambient-a" /><div className="ambient ambient-b" /><div className="noise" />
+    <div className="ambient ambient-a" /><div className="ambient ambient-b" /><div className="noise" /><div className="cosmic-veil" aria-hidden="true"/><div className="depth-grid" aria-hidden="true"/>
     <aside className={'sidebar ' + (sidebar ? 'sidebar-open' : '')}>
       <div className="brand"><div className="brand-symbol"><Orbit size={23} strokeWidth={1.65}/></div><div className="brand-copy"><strong>R.O.S.E.</strong><span>INTELLIGENCE OS <i>2.0</i></span></div><button className="icon-btn close-sidebar" onClick={() => setSidebar(false)} aria-label="Close navigation"><PanelLeftClose size={19}/></button></div>
       <div className="side-label">WORKSPACE</div>
@@ -79,7 +80,7 @@ function App() {
       {active === 'workspace' ? <main className="workspace">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> PERSONAL INTELLIGENCE ENVIRONMENT</div><h1>Good to have you <span>back.</span></h1><p>Your private intelligence, ready when you are.</p></div>
         <div className="hero-grid">
-          <div className="hero-panel"><div className="hero-top"><span><Sparkles size={15}/> AI ASSISTANT</span><span className="hero-index">01 / CORE</span></div><div className="orb-stage"><div className="orb-halo halo-1"/><div className="orb-halo halo-2"/><div className="orb-halo halo-3"/><div className="orb-core"><div className="orb-inner"/></div><div className="orb-glint"/></div><div className="hero-bottom"><div><div className="hero-title">Meet your second mind.</div><div className="hero-sub">Powered by Qwen3 4B · Running on your machine</div></div><div className="hero-ready"><span/> READY</div></div></div>
+          <div className="hero-panel" onPointerMove={e => { if (e.pointerType === "touch") return; const rect = e.currentTarget.getBoundingClientRect(); setTilt({ x: ((e.clientY - rect.top) / rect.height - .5) * -10, y: ((e.clientX - rect.left) / rect.width - .5) * 14 }); }} onPointerLeave={() => setTilt({ x: 0, y: 0 })} style={{ "--tilt-x": tilt.x + "deg", "--tilt-y": tilt.y + "deg" }}><div className="hero-top"><span><Sparkles size={15}/> AI ASSISTANT</span><span className="hero-index">01 / CORE</span></div><div className="orb-stage" aria-hidden="true"><div className="event-horizon"/><div className="accretion accretion-one"/><div className="accretion accretion-two"/><div className="accretion accretion-three"/><div className="orb-halo halo-1"/><div className="orb-halo halo-2"/><div className="orb-halo halo-3"/><div className="orb-core"><div className="orb-inner"/></div><div className="orb-glint"/><div className="orb-particle particle-one"/><div className="orb-particle particle-two"/><div className="orb-particle particle-three"/><div className="orbit-label label-one">CORE // 01</div><div className="orbit-label label-two">LOCAL · SECURE</div></div><div className="hero-bottom"><div><div className="hero-title">Meet your second mind.</div><div className="hero-sub">Powered by Qwen3 4B · Running on your machine</div></div><div className="hero-ready"><span/> READY</div></div></div>
           <div className="right-stack"><div className="metric-panel"><div className="metric-top"><span>INFERENCE ENGINE</span><Cpu size={18}/></div><div className="metric-value">Qwen3 <em>4B</em></div><div className="metric-caption"><span className="tiny-green"/> Local · Non-thinking mode</div><div className="metric-grid"><div><span>PRIVACY</span><strong>ON DEVICE</strong></div><div><span>EXECUTION</span><strong>RESTRICTED</strong></div></div></div><div className="mini-panel"><div className="mini-icon"><LockKeyhole size={20}/></div><div><strong>Security first.</strong><p>Protected actions require approval. SOC Lab stays separate.</p></div><ShieldCheck className="mini-check" size={19}/></div></div>
         </div>
         <section className="chat-panel"><div className="panel-heading"><div><div className="panel-kicker"><span className="tiny-green"/> LIVE INTERFACE</div><h2>Conversation <span>with R.O.S.E.</span></h2></div><button className="clear-btn" onClick={() => { setMessages([]); setError(''); }} disabled={busy || !messages.length}>New conversation <ArrowUpRight size={15}/></button></div>
