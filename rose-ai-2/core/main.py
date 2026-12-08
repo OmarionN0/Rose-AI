@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .permissions import TOOLS, Decision, evaluate
+from .ollama_client import chat as ollama_chat, OllamaError
 
 app = FastAPI(title="R.O.S.E. AI 2.0 Core", version="0.1.0", docs_url=None, redoc_url=None)
 
@@ -50,3 +51,15 @@ def plan(request: ToolRequest):
         Decision.DENY: "Not permitted. Unknown tools and SOC access fail closed.",
     }
     return Plan(tool=request.tool, decision=decision.value, message=messages[decision])
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/chat", dependencies=[Depends(authorize)])
+def chat(request: ChatRequest):
+    try:
+        return ollama_chat(request.message)
+    except OllamaError:
+        raise HTTPException(503, "Local model unavailable; check Ollama and model installation")
