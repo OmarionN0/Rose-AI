@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from .permissions import TOOLS, Decision, evaluate
 from .ollama_client import chat as ollama_chat, OllamaError
+from . import approvals
 
 app = FastAPI(title="R.O.S.E. AI 2.0 Core", version="0.1.0", docs_url=None, redoc_url=None)
 
@@ -63,3 +64,36 @@ def chat(request: ChatRequest):
         return ollama_chat(request.message)
     except OllamaError:
         raise HTTPException(503, "Local model unavailable; check Ollama and model installation")
+
+
+class ApprovalRequest(BaseModel):
+    tool: str = Field(min_length=1, max_length=100)
+    payload: dict
+
+
+class ApprovalDecision(BaseModel):
+    digest: str = Field(min_length=64, max_length=64)
+    approve: bool
+
+
+@app.post("/approvals", status_code=201, dependencies=[Depends(authorize)])
+def create_approval(request: ApprovalRequest):
+    try:
+        return approvals.create(request.tool, request.payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/approvals", dependencies=[Depends(authorize)])
+def list_approvals():
+    return approvals.list_all()
+
+
+@app.post("/approvals/{approval_id}/decision", dependencies=[Depends(authorize)])
+def decide_approval(approval_id: str, request: ApprovalDecision):
+    try:
+        return approvals.decide(approval_id, request.digest, request.approve)
+    except KeyError:
+        raise HTTPException(404, "Approval not found")
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
