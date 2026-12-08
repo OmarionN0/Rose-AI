@@ -28,6 +28,7 @@ function App() {
   const [socResult, setSocResult] = useState(null);
   const [socLoading, setSocLoading] = useState(false);
   const [socEvents, setSocEvents] = useState([]);
+  const [windowsTelemetry, setWindowsTelemetry] = useState(null);
   const [socForm, setSocForm] = useState({protocol:'tcp',port:'443',direction:'outbound',expected:'allow',observed:'unknown',tunnel_up:true,public_ip_before:'1.1.1.1',public_ip_after:'1.1.1.1',dns_resolvers:'',flows:'[{"source":"192.168.1.10","destination":"1.1.1.1","protocol":"tcp","bytes":2048}]',category:'network',severity:'info',source:'',destination:'',summary:''});
   const setSocField = (name, value) => setSocForm(s => ({...s,[name]:value}));
   async function socCall(path, payload) {
@@ -36,6 +37,7 @@ function App() {
     try { setSocResult(await request('/soc/'+path,{method:'POST',body:JSON.stringify(payload)})); if(path==='events') await socRefresh(); }
     catch(e) { setError(e.message); } finally { setSocLoading(false); }
   }
+  async function windowsRefresh() { if(!token){setSettings(true);return;} try {setWindowsTelemetry(await request('/soc/windows/latest'));setError('');}catch(e){setError(e.message);} }
   async function socRefresh() {
     if (!token) { setSettings(true); return; }
     try { setSocEvents(await request('/soc/events')); } catch(e) { setError(e.message); }
@@ -82,7 +84,7 @@ function App() {
     } catch (err) { setError(err.message); }
   }
   function start(prompt) { setDraft(prompt); document.getElementById('chat-input')?.focus(); }
-  function navigate(page) { setActive(page); setSidebar(false); if (page === 'approvals') refresh(); if(page === 'soc') socRefresh(); }
+  function navigate(page) { setActive(page); setSidebar(false); if (page === 'approvals') refresh(); if(page === 'soc') {socRefresh();windowsRefresh();} }
   const pending = approvals.filter(a => a.status === 'pending').length;
 
   return <div className="app">
@@ -106,18 +108,19 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['events','Event Log']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['events','Event Log'],['windows','Windows Live']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',events:'Security Event Log'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',events:'Security Event Log',windows:'Windows Host Telemetry'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
-          <form className="soc-form" onSubmit={socSubmit}>
+          {socTab==='windows'&&<div className="soc-result"><div className="soc-events-title"><strong>{windowsTelemetry?.connected?'Sensor reporting':'Sensor offline / stale'}</strong><button onClick={windowsRefresh}>Refresh</button></div><p>{windowsTelemetry?.hostname||'No Windows sensor has reported yet.'} · {windowsTelemetry?.connection_count??0} connections · {windowsTelemetry?.age_seconds??'—'} seconds since last snapshot</p><p>Read-only Windows TCP/UDP connection metadata. No packet contents, scanning, or firewall changes.</p>{windowsTelemetry?.connections?.length>0&&<div className="soc-connections">{windowsTelemetry.connections.map((v,i)=><div key={i} className="soc-event"><span>{v.protocol.toUpperCase()} · PID {v.pid} · {v.state}</span><strong>{v.local_address}:{v.local_port} → {v.remote_address||'*'}:{v.remote_port}</strong></div>)}</div>}</div>}
+          {socTab!=='windows'&&<form className="soc-form" onSubmit={socSubmit}>
           {socTab==='ip'&&<label>IPv4 or IPv6 address<input value={socIp} onChange={e=>setSocIp(e.target.value)} required placeholder="192.168.1.1"/></label>}
           {socTab==='firewall'&&<><label>Protocol<select value={socForm.protocol} onChange={e=>setSocField('protocol',e.target.value)}><option>tcp</option><option>udp</option></select></label><label>Port<input type="number" min="1" max="65535" value={socForm.port} onChange={e=>setSocField('port',e.target.value)}/></label><label>Direction<select value={socForm.direction} onChange={e=>setSocField('direction',e.target.value)}><option>inbound</option><option>outbound</option></select></label><label>Expected<select value={socForm.expected} onChange={e=>setSocField('expected',e.target.value)}><option>allow</option><option>deny</option></select></label><label>Observed<select value={socForm.observed} onChange={e=>setSocField('observed',e.target.value)}><option>unknown</option><option>allow</option><option>deny</option></select></label></>}
           {socTab==='vpn'&&<><label className="soc-check"><input type="checkbox" checked={socForm.tunnel_up} onChange={e=>setSocField('tunnel_up',e.target.checked)}/> VPN tunnel reported up</label><label>Public IP before<input value={socForm.public_ip_before} onChange={e=>setSocField('public_ip_before',e.target.value)}/></label><label>Public IP after<input value={socForm.public_ip_after} onChange={e=>setSocField('public_ip_after',e.target.value)}/></label><label>DNS resolver IPs (comma-separated)<input value={socForm.dns_resolvers} onChange={e=>setSocField('dns_resolvers',e.target.value)} placeholder="1.1.1.1, 9.9.9.9"/></label></>}
           {socTab==='traffic'&&<label className="soc-wide">Flow records (JSON array)<textarea rows="7" value={socForm.flows} onChange={e=>setSocField('flows',e.target.value)}/></label>}
           {socTab==='events'&&<><label>Category<input value={socForm.category} onChange={e=>setSocField('category',e.target.value)}/></label><label>Severity<select value={socForm.severity} onChange={e=>setSocField('severity',e.target.value)}>{['info','low','medium','high','critical'].map(v=><option key={v}>{v}</option>)}</select></label><label>Source<input value={socForm.source} onChange={e=>setSocField('source',e.target.value)}/></label><label>Destination<input value={socForm.destination} onChange={e=>setSocField('destination',e.target.value)}/></label><label className="soc-wide">Event summary<textarea rows="3" maxLength="600" required value={socForm.summary} onChange={e=>setSocField('summary',e.target.value)}/></label></>}
           <button type="submit" className="soc-submit" disabled={socLoading}>{socLoading?'Processing…':socTab==='events'?'Record Event':'Analyze'} <ArrowUpRight size={16}/></button>
-          </form>
+          </form>}
           {socResult&&<div className="soc-result"><strong>Analysis result</strong><pre>{JSON.stringify(socResult,null,2)}</pre></div>}
           {socTab==='events'&&<div className="soc-result"><div className="soc-events-title"><strong>Recent events ({socEvents.length})</strong><button onClick={socRefresh}>Refresh</button></div>{socEvents.length? socEvents.map(event=><div className="soc-event" key={event.id}><span>{event.severity.toUpperCase()} · {event.category}</span><strong>{event.summary}</strong><small>{new Date(event.created*1000).toLocaleString()} · {event.source||'unknown source'} → {event.destination||'unknown destination'}</small></div>):<p>No events recorded yet.</p>}</div>}
           {error&&<p className="soc-error" role="alert">{error}</p>}
