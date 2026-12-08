@@ -26,6 +26,7 @@ def test_chat_uses_local_only_and_never_executes(monkeypatch):
         assert timeout == 45
         payload = json.loads(request.data)
         assert "tools" not in payload
+        assert payload["think"] is False
         assert payload["messages"][0]["role"] == "system"
         return FakeResponse()
     monkeypatch.setattr(ollama_client.urllib.request, "urlopen", fake_open)
