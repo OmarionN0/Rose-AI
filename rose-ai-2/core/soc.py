@@ -1,0 +1,110 @@
+"""Read-only SOC intelligence tools. No packet interception, firewall mutations or arbitrary scans."""
+import ipaddress
+import json
+import socket
+import sqlite3
+import time
+from collections import Counter
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from .main import authorize
+
+router = APIRouter(prefix="/soc", tags=["SOC"], dependencies=[Depends(authorize)])
+DB = Path.home() / ".rose-ai-2" / "soc-events.sqlite3"
+
+def database():
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB)
+    conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, created REAL NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, summary TEXT NOT NULL)")
+    return conn
+
+class IPQuery(BaseModel):
+    address: str = Field(min_length=2, max_length=64)
+
+@router.post("/ip")
+def inspect_ip(q: IPQuery):
+    try:
+        addr = ipaddress.ip_address(q.address.strip())
+    except ValueError:
+        raise HTTPException(422, "Invalid IPv4 or IPv6 address")
+    return {"address": str(addr), "version": addr.version, "private": addr.is_private, "global": addr.is_global, "loopback": addr.is_loopback, "link_local": addr.is_link_local, "multicast": addr.is_multicast, "reserved": addr.is_reserved, "classification": "public" if addr.is_global else "non-public", "note": "Offline address classification; no remote lookup or probing performed."}
+
+class Event(BaseModel):
+    category: str = Field(min_length=1, max_length=40)
+    severity: str = Field(pattern="^(info|low|medium|high|critical)$")
+    source: str = Field(default="", max_length=120)
+    destination: str = Field(default="", max_length=120)
+    summary: str = Field(min_length=1, max_length=600)
+
+@router.post("/events", status_code=201)
+def record_event(event: Event):
+    # Explicit ingestion only; the server does not capture traffic.
+    with database() as db:
+        cursor = db.execute("INSERT INTO events(created,category,severity,source,destination,summary) VALUES(?,?,?,?,?,?)", (time.time(), event.category, event.severity, event.source, event.destination, event.summary))
+        return {"id": cursor.lastrowid, "stored": True}
+
+@router.get("/events")
+def list_events(limit: int = 50):
+    limit = max(1, min(limit, 200))
+    with database() as db:
+        rows = db.execute("SELECT id,created,category,severity,source,destination,summary FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(zip(("id","created","category","severity","source","destination","summary"), row)) for row in rows]
+
+class Rule(BaseModel):
+    protocol: str = Field(pattern="^(tcp|udp)$")
+    port: int = Field(ge=1, le=65535)
+    direction: str = Field(pattern="^(inbound|outbound)$")
+    expected: str = Field(pattern="^(allow|deny)$")
+    observed: str = Field(pattern="^(allow|deny|unknown)$")
+
+@router.post("/firewall/evaluate")
+def evaluate_rule(rule: Rule):
+    return {"match": None if rule.observed == "unknown" else rule.expected == rule.observed, "status": "not_tested" if rule.observed == "unknown" else ("pass" if rule.expected == rule.observed else "mismatch"), "note": "Compares supplied expectations and observations only; does not change firewall rules or probe ports."}
+
+class VPNObservation(BaseModel):
+    tunnel_up: bool
+    public_ip_before: str = Field(min_length=2, max_length=64)
+    public_ip_after: str = Field(min_length=2, max_length=64)
+    dns_resolvers: list[str] = Field(default_factory=list, max_length=16)
+
+@router.post("/vpn/evaluate")
+def evaluate_vpn(v: VPNObservation):
+    try:
+        before, after = ipaddress.ip_address(v.public_ip_before), ipaddress.ip_address(v.public_ip_after)
+        resolvers = [str(ipaddress.ip_address(s)) for s in v.dns_resolvers]
+    except ValueError:
+        raise HTTPException(422, "Invalid IP address")
+    return {"tunnel_up": v.tunnel_up, "public_ip_changed": before != after, "dns_resolvers": resolvers, "assessment": "manual_review", "note": "IP change is not proof of VPN security. DNS routing and leak tests require independent authorized measurements."}
+
+class Flow(BaseModel):
+    source: str
+    destination: str
+    protocol: str = Field(max_length=30)
+    bytes: int = Field(ge=0)
+
+class FlowBatch(BaseModel):
+    flows: list[Flow] = Field(max_length=1000)
+
+@router.post("/traffic/summarize")
+def summarize_flows(batch: FlowBatch):
+    protocols = Counter()
+    destinations = Counter()
+    total = 0
+    for flow in batch.flows:
+        try:
+            ipaddress.ip_address(flow.source)
+            ipaddress.ip_address(flow.destination)
+        except ValueError:
+            raise HTTPException(422, "Flows require valid source and destination IPs")
+        protocols[flow.protocol.lower()] += 1
+        destinations[flow.destination] += flow.bytes
+        total += flow.bytes
+    return {"flow_count": len(batch.flows), "total_bytes": total, "protocols": dict(protocols.most_common(15)), "top_destinations_by_bytes": [{"ip": ip, "bytes": n} for ip, n in destinations.most_common(10)], "note": "Summarizes supplied flow records only. No live sniffing or packet interception."}
+
+@router.get("/overview")
+def overview():
+    with database() as db:
+        rows = db.execute("SELECT severity,COUNT(*) FROM events GROUP BY severity").fetchall()
+        count = db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    return {"events": count, "by_severity": dict(rows), "capture_active": False, "firewall_control_active": False, "vpn_monitor_active": False, "mode": "read_only_manual_ingestion"}
