@@ -22,6 +22,7 @@ function App() {
   const [settings, setSettings] = useState(false);
   const [health, setHealth] = useState('checking');
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const [flightKey, setFlightKey] = useState(0);
   const endRef = useRef(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
@@ -60,7 +61,7 @@ function App() {
   const pending = approvals.filter(a => a.status === 'pending').length;
 
   return <div className="app">
-    <div className="ambient ambient-a" /><div className="ambient ambient-b" /><div className="noise" /><div className="cosmic-veil" aria-hidden="true"/><div className="depth-grid" aria-hidden="true"/>
+    <div className="phoenix-flight" key={flightKey} aria-hidden="true"><div className="flight-trail"/><div className="flight-embers"/><img src="/phoenix-sigil.webp" alt=""/></div><div className="ambient ambient-a" /><div className="ambient ambient-b" /><div className="noise" /><div className="cosmic-veil" aria-hidden="true"/><div className="depth-grid" aria-hidden="true"/>
     <aside className={'sidebar ' + (sidebar ? 'sidebar-open' : '')}>
       <div className="brand"><div className="brand-symbol"><Orbit size={23} strokeWidth={1.65}/></div><div className="brand-copy"><strong>R.O.S.E.</strong><span>INTELLIGENCE OS <i>2.0</i></span></div><button className="icon-btn close-sidebar" onClick={() => setSidebar(false)} aria-label="Close navigation"><PanelLeftClose size={19}/></button></div>
       <div className="side-label">WORKSPACE</div>
@@ -80,7 +81,7 @@ function App() {
       {active === 'workspace' ? <main className="workspace">
         
         <section className="cinematic-hero" aria-label="R.O.S.E. intelligence introduction">
-          <div className="cinematic-copy"><div className="cinematic-eyebrow"><span className="signal-dot"/> PRIVATE INTELLIGENCE, REIMAGINED</div><h1>Intelligence.<br/><span>Beyond the ordinary.</span></h1><p>Meet R.O.S.E. Your personal intelligence, designed to think with you. Powerful. Private. Entirely yours.</p><button className="cinematic-cta" onClick={() => document.getElementById('chat-input')?.focus()}>ACTIVATE R.O.S.E. <ArrowUpRight size={16}/></button><div className="cinematic-meta"><span>LOCAL AI · QWEN3 4B</span><span>SECURE BY DESIGN</span></div></div>
+          <div className="cinematic-copy"><div className="cinematic-eyebrow"><span className="signal-dot"/> PRIVATE INTELLIGENCE, REIMAGINED</div><h1>Intelligence.<br/><span>Beyond the ordinary.</span></h1><p>Meet R.O.S.E. Your personal intelligence, designed to think with you. Powerful. Private. Entirely yours.</p><button className="cinematic-cta" onClick={() => document.getElementById('chat-input')?.focus()}>ACTIVATE R.O.S.E. <ArrowUpRight size={16}/></button><button className="phoenix-replay" onClick={() => setFlightKey(k => k + 1)}>IGNITE PHOENIX <Sparkles size={15}/></button><div className="cinematic-meta"><span>LOCAL AI · QWEN3 4B</span><span>SECURE BY DESIGN</span></div></div>
           <div className="cinematic-object phoenix-stage" onPointerMove={e => { if(e.pointerType === 'touch')return; const rect=e.currentTarget.getBoundingClientRect(); setTilt({x:((e.clientY-rect.top)/rect.height-.5)*-6,y:((e.clientX-rect.left)/rect.width-.5)*9}); }} onPointerLeave={() => setTilt({x:0,y:0})} style={{'--tilt-x':tilt.x+'deg','--tilt-y':tilt.y+'deg'}} aria-hidden="true"><div className="phoenix-aura"/><div className="phoenix-rotation"><img className="phoenix-sigil" src="/phoenix-sigil.webp" alt="" onError={e => { e.currentTarget.style.display='none'; e.currentTarget.parentElement.classList.add('sigil-missing'); }}/><div className="sigil-fallback"><Orbit size={76}/><span>AIPTM</span></div></div><div className="phoenix-ground"/></div>
           <div className="cinematic-corner">EST. 2026 <span> / </span> INTELLIGENCE OS 2.0</div>
         </section>
