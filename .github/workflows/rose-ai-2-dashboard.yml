@@ -1,0 +1,25 @@
+name: ROSE AI 2 Dashboard Build
+on:
+  push:
+    paths:
+      - "rose-ai-2/dashboard/**"
+      - ".github/workflows/rose-ai-2-dashboard.yml"
+  pull_request:
+    paths:
+      - "rose-ai-2/dashboard/**"
+      - ".github/workflows/rose-ai-2-dashboard.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rose-ai-2/dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - run: npm run build

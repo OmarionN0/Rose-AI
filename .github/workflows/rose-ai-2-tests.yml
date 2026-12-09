@@ -1,0 +1,25 @@
+name: ROSE AI 2 Core Tests
+on:
+  push:
+    paths:
+      - "rose-ai-2/**"
+      - ".github/workflows/rose-ai-2-tests.yml"
+  pull_request:
+    paths:
+      - "rose-ai-2/**"
+      - ".github/workflows/rose-ai-2-tests.yml"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rose-ai-2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
