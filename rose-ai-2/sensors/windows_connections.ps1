@@ -17,17 +17,24 @@ do {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object {
       if ($_.ProcessId -and $_.Name) { $processNames[[int]$_.ProcessId] = [string]$_.Name }
     }
+    $dnsNames = @{}
+    # Read Windows' existing DNS cache only; no new DNS requests.
+    Get-DnsClientCache -ErrorAction SilentlyContinue | ForEach-Object {
+      if ($_.Data -and $_.Entry -and $_.Type -in @(1,28)) {
+        $dnsNames[[string]$_.Data] = [string]$_.Entry
+      }
+    }
     $tcp = @(Get-NetTCPConnection -ErrorAction Stop | Select-Object -First 1800 | ForEach-Object {
-      @{ protocol="tcp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=[string]$_.RemoteAddress; remote_port=[int]$_.RemotePort; state=[string]$_.State; pid=[int]$_.OwningProcess; process_name=[string]$processNames[[int]$_.OwningProcess] }
+      @{ protocol="tcp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=[string]$_.RemoteAddress; remote_port=[int]$_.RemotePort; state=[string]$_.State; pid=[int]$_.OwningProcess; process_name=[string]$processNames[[int]$_.OwningProcess]; remote_hostname=[string]$dnsNames[[string]$_.RemoteAddress] }
     })
     $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Select-Object -First 200 | ForEach-Object {
-      @{ protocol="udp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=""; remote_port=0; state="listening"; pid=[int]$_.OwningProcess }
+      @{ protocol="udp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=""; remote_port=0; state="listening"; pid=[int]$_.OwningProcess; process_name=[string]$processNames[[int]$_.OwningProcess]; remote_hostname="" }
     })
     # Passive neighbor cache: no ping sweeps, port scans, or remote probing.
     $neighbors = @(Get-NetNeighbor -ErrorAction SilentlyContinue |
       Where-Object { $_.State -ne 'Unreachable' -and $_.LinkLayerAddress -and $_.IPAddress -and $_.IPAddress -notmatch '%' } |
       Select-Object -First 100 | ForEach-Object {
-        @{ address=[string]$_.IPAddress; mac_address=[string]$_.LinkLayerAddress; interface_index=[int]$_.InterfaceIndex }
+        @{ address=[string]$_.IPAddress; mac_address=[string]$_.LinkLayerAddress; hostname=[string]$dnsNames[[string]$_.IPAddress]; interface_index=[int]$_.InterfaceIndex }
       })
     $payload = @{ neighbors=$neighbors; hostname=$env:COMPUTERNAME; collected_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); connections=@($tcp)+@($udp) } | ConvertTo-Json -Depth 5 -Compress
     $result = Invoke-RestMethod -Uri $endpoint -Method Post -Headers @{ Authorization="Bearer $token" } -ContentType "application/json" -Body $payload -TimeoutSec 10
