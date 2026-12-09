@@ -162,10 +162,16 @@ class WindowsConnection(BaseModel):
     pid: int = Field(ge=0)
     process_name: str = Field(default="", max_length=160)
 
+class WindowsNeighbor(BaseModel):
+    address: str = Field(max_length=64)
+    mac_address: str = Field(max_length=64)
+    interface_index: int = Field(ge=0)
+
 class WindowsSnapshot(BaseModel):
     hostname: str = Field(min_length=1, max_length=120)
     collected_at: float = Field(gt=0)
     connections: list[WindowsConnection] = Field(max_length=2000)
+    neighbors: list[WindowsNeighbor] = Field(default_factory=list, max_length=100)
 
 @router.post("/windows/snapshot", status_code=201)
 def windows_snapshot(snapshot: WindowsSnapshot):
@@ -179,6 +185,13 @@ def windows_snapshot(snapshot: WindowsSnapshot):
                     ipaddress.ip_address(address.split("%")[0])
                 except ValueError:
                     raise HTTPException(422, "Connection address must be a valid IP")
+    for neighbor in snapshot.neighbors:
+        try:
+            addr = ipaddress.ip_address(neighbor.address.split("%")[0])
+        except ValueError:
+            raise HTTPException(422, "Neighbor address must be a valid IP")
+        if not (addr.is_private or addr.is_link_local):
+            raise HTTPException(422, "Neighbor addresses must be local")
     with database() as db:
         db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
         db.execute("INSERT INTO windows_snapshots(collected,hostname,payload) VALUES(?,?,?)", (snapshot.collected_at, snapshot.hostname, snapshot.model_dump_json()))
@@ -194,7 +207,7 @@ def windows_latest():
         return {"connected": False, "reason": "No Windows snapshots received"}
     data = json.loads(row[0])
     age = max(0, time.time() - data["collected_at"])
-    return {"connected": age < 90, "age_seconds": round(age), "hostname": data["hostname"], "collected_at": data["collected_at"], "connection_count": len(data["connections"]), "connections": data["connections"][:200], "truncated": len(data["connections"]) > 200}
+    return {"connected": age < 90, "age_seconds": round(age), "hostname": data["hostname"], "collected_at": data["collected_at"], "connection_count": len(data["connections"]), "connections": data["connections"][:200], "truncated": len(data["connections"]) > 200, "neighbors": data.get("neighbors", []), "device_note": "Neighbor entries come from the local OS cache; MAC addresses are not reliable device names and may be randomized."}
 
 # Conservative, explainable connection observations; never treat a heuristic as proof of compromise.
 @router.get("/windows/assessment")
