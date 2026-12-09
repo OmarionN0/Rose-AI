@@ -2,7 +2,8 @@
 # Run in Windows PowerShell (not WSL) with ROSE_AI_TOKEN configured.
 param(
   [ValidateRange(5,3600)][int]$IntervalSeconds = 30,
-  [switch]$Once
+  [switch]$Once,
+  [ValidateRange(1,60)][int]$TimeoutSeconds = 10
 )
 $ErrorActionPreference = "Stop"
 $endpoint = "http://127.0.0.1:8010/soc/windows/snapshot"
@@ -32,7 +33,29 @@ do {
     })
     # Passive neighbor cache: no ping sweeps, port scans, or remote probing.
     $neighbors = @(Get-NetNeighbor -ErrorAction SilentlyContinue |
-      Where-Object { $_.State -ne 'Unreachable' -and $_.LinkLayerAddress -and $_.IPAddress -and $_.IPAddress -notmatch '%' } |
+      Where-Object { $_.State -in @('Reachable','Stale','Delay','Probe','Permanent') -and $_.LinkLayerAddress -and $_.LinkLayerAddress -notmatch '^(00[-:]?){5}00$|^(ff[-:]?){5}ff |
+      Select-Object -First 100 | ForEach-Object {
+        @{ address=[string]$_.IPAddress; mac_address=[string]$_.LinkLayerAddress; hostname=[string]$dnsNames[[string]$_.IPAddress]; interface_index=[int]$_.InterfaceIndex }
+      })
+    $payload = @{ neighbors=$neighbors; hostname=$env:COMPUTERNAME; collected_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); connections=@($tcp)+@($udp) } | ConvertTo-Json -Depth 5 -Compress
+    $result = Invoke-RestMethod -Uri $endpoint -Method Post -Headers @{ Authorization="Bearer $token" } -ContentType "application/json" -Body $payload -TimeoutSec $TimeoutSeconds
+    Write-Host ("Sent {0} connection records at {1}" -f $result.connections, (Get-Date -Format "HH:mm:ss"))
+  } catch {
+    $statusCode = $null
+    if ($_.Exception.Response) { try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {} }
+    if ($statusCode -eq 401 -or $statusCode -eq 403) {
+      Write-Warning "Sensor authorization rejected ($statusCode). Confirm the Windows and WSL ROSE_AI_TOKEN values match."
+    } elseif ($statusCode -eq 422) {
+      Write-Warning "Sensor snapshot rejected (HTTP 422). Check the backend logs for validation details."
+    } elseif ($statusCode) {
+      Write-Warning ("Sensor upload HTTP " + $statusCode + ": " + $_.Exception.Message)
+    } else {
+      Write-Warning ("Sensor connection failed: " + $_.Exception.Message + ". Check WSL backend on Windows localhost port 8010.")
+    }
+  }
+  if (-not $Once) { Start-Sleep -Seconds $IntervalSeconds }
+} while (-not $Once)
+ -and $_.IPAddress -and $_.IPAddress -notmatch '%' } |
       Select-Object -First 100 | ForEach-Object {
         @{ address=[string]$_.IPAddress; mac_address=[string]$_.LinkLayerAddress; hostname=[string]$dnsNames[[string]$_.IPAddress]; interface_index=[int]$_.InterfaceIndex }
       })
