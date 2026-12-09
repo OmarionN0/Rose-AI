@@ -13,8 +13,12 @@ if ([string]::IsNullOrEmpty($token) -or $token.Length -lt 32) {
 Write-Host "R.O.S.E. Windows sensor: read-only TCP/UDP connection metadata; Ctrl+C to stop."
 do {
   try {
+    $processNames = @{}
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object {
+      if ($_.ProcessId -and $_.Name) { $processNames[[int]$_.ProcessId] = [string]$_.Name }
+    }
     $tcp = @(Get-NetTCPConnection -ErrorAction Stop | Select-Object -First 1800 | ForEach-Object {
-      @{ protocol="tcp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=[string]$_.RemoteAddress; remote_port=[int]$_.RemotePort; state=[string]$_.State; pid=[int]$_.OwningProcess }
+      @{ protocol="tcp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=[string]$_.RemoteAddress; remote_port=[int]$_.RemotePort; state=[string]$_.State; pid=[int]$_.OwningProcess; process_name=[string]$processNames[[int]$_.OwningProcess] }
     })
     $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Select-Object -First 200 | ForEach-Object {
       @{ protocol="udp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=""; remote_port=0; state="listening"; pid=[int]$_.OwningProcess }
