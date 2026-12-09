@@ -160,6 +160,7 @@ class WindowsConnection(BaseModel):
     remote_port: int = Field(default=0, ge=0, le=65535)
     state: str = Field(default="", max_length=40)
     pid: int = Field(ge=0)
+    process_name: str = Field(default="", max_length=160)
 
 class WindowsSnapshot(BaseModel):
     hostname: str = Field(min_length=1, max_length=120)
@@ -194,3 +195,39 @@ def windows_latest():
     data = json.loads(row[0])
     age = max(0, time.time() - data["collected_at"])
     return {"connected": age < 90, "age_seconds": round(age), "hostname": data["hostname"], "collected_at": data["collected_at"], "connection_count": len(data["connections"]), "connections": data["connections"][:200], "truncated": len(data["connections"]) > 200}
+
+# Conservative, explainable connection observations; never treat a heuristic as proof of compromise.
+@router.get("/windows/assessment")
+def windows_assessment():
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
+        row = db.execute("SELECT payload FROM windows_snapshots ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        return {"connected": False, "findings": [], "note": "No snapshot received."}
+    snapshot = json.loads(row[0])
+    age = max(0, time.time() - snapshot["collected_at"])
+    findings = []
+    seen = set()
+    for conn in snapshot["connections"]:
+        pid = conn["pid"]
+        name = conn.get("process_name") or f"PID {pid}"
+        state = conn.get("state", "").lower()
+        port = conn["local_port"]
+        local = conn["local_address"].split("%")[0]
+        remote = conn.get("remote_address", "").split("%")[0]
+        remote_port = conn.get("remote_port", 0)
+        if state == "listen" and port in (21, 23, 445, 3389, 5900) and local not in ("127.0.0.1", "::1"):
+            key = ("service", pid, port)
+            if key not in seen:
+                findings.append({"severity": "review", "rule": "Sensitive listening service", "process": name, "pid": pid, "destination": f"{local}:{port}", "explanation": "A service is listening on a port commonly used for remote access or file sharing. Confirm it is expected and firewall-restricted."})
+                seen.add(key)
+        if state == "established" and remote and remote_port in (23, 2323):
+            try:
+                public = ipaddress.ip_address(remote).is_global
+            except ValueError:
+                public = False
+            key = ("telnet", pid, remote, remote_port)
+            if public and key not in seen:
+                findings.append({"severity": "review", "rule": "Unencrypted remote-service port", "process": name, "pid": pid, "destination": f"{remote}:{remote_port}", "explanation": "Outbound traffic uses a port commonly associated with unencrypted Telnet. Verify the application and destination."})
+                seen.add(key)
+    return {"connected": age < 90, "age_seconds": round(age), "hostname": snapshot["hostname"], "inspected": len(snapshot["connections"]), "findings": findings[:100], "finding_count": len(findings), "note": "Rule-based observations only. Not malware verdicts; absence of findings does not prove safety."}
