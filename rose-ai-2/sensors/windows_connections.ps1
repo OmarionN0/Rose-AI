@@ -23,7 +23,13 @@ do {
     $udp = @(Get-NetUDPEndpoint -ErrorAction Stop | Select-Object -First 200 | ForEach-Object {
       @{ protocol="udp"; local_address=[string]$_.LocalAddress; local_port=[int]$_.LocalPort; remote_address=""; remote_port=0; state="listening"; pid=[int]$_.OwningProcess }
     })
-    $payload = @{ hostname=$env:COMPUTERNAME; collected_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); connections=@($tcp)+@($udp) } | ConvertTo-Json -Depth 5 -Compress
+    # Passive neighbor cache: no ping sweeps, port scans, or remote probing.
+    $neighbors = @(Get-NetNeighbor -ErrorAction SilentlyContinue |
+      Where-Object { $_.State -ne 'Unreachable' -and $_.LinkLayerAddress -and $_.IPAddress -and $_.IPAddress -notmatch '%' } |
+      Select-Object -First 100 | ForEach-Object {
+        @{ address=[string]$_.IPAddress; mac_address=[string]$_.LinkLayerAddress; interface_index=[int]$_.InterfaceIndex }
+      })
+    $payload = @{ neighbors=$neighbors; hostname=$env:COMPUTERNAME; collected_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); connections=@($tcp)+@($udp) } | ConvertTo-Json -Depth 5 -Compress
     $result = Invoke-RestMethod -Uri $endpoint -Method Post -Headers @{ Authorization="Bearer $token" } -ContentType "application/json" -Body $payload -TimeoutSec 10
     Write-Host ("Sent {0} connection records at {1}" -f $result.connections, (Get-Date -Format "HH:mm:ss"))
   } catch {
