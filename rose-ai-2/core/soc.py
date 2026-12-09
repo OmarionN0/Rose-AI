@@ -6,6 +6,7 @@ import sqlite3
 import time
 from typing import Literal
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -14,11 +15,17 @@ from .main import authorize
 router = APIRouter(prefix="/soc", tags=["SOC"], dependencies=[Depends(authorize)])
 DB = Path.home() / ".rose-ai-2" / "soc-events.sqlite3"
 
+@contextmanager
 def database():
     DB.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB)
-    conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, created REAL NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, summary TEXT NOT NULL)")
-    return conn
+    conn = sqlite3.connect(DB, timeout=15)
+    try:
+        conn.execute("PRAGMA busy_timeout=15000")
+        conn.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, created REAL NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, summary TEXT NOT NULL)")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 class IPQuery(BaseModel):
     address: str = Field(min_length=2, max_length=64)
@@ -188,6 +195,8 @@ def windows_snapshot(snapshot: WindowsSnapshot):
                 except ValueError:
                     raise HTTPException(422, "Connection address must be a valid IP")
     for neighbor in snapshot.neighbors:
+        if not neighbor.mac_address.strip():
+            raise HTTPException(422, "Neighbor MAC must not be empty")
         try:
             addr = ipaddress.ip_address(neighbor.address.split("%")[0])
         except ValueError:
@@ -200,7 +209,9 @@ def windows_snapshot(snapshot: WindowsSnapshot):
         db.execute("CREATE TABLE IF NOT EXISTS windows_baseline (process TEXT NOT NULL, remote TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(process,remote))")
         db.execute("CREATE TABLE IF NOT EXISTS windows_anomalies (id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, description TEXT NOT NULL)")
         existing_devices = db.execute("SELECT COUNT(*) FROM windows_devices").fetchone()[0]
+        existing_devices += db.execute("SELECT COUNT(*) FROM windows_snapshots").fetchone()[0] > 0
         existing_baselines = db.execute("SELECT COUNT(*) FROM windows_baseline").fetchone()[0]
+        existing_baselines += db.execute("SELECT COUNT(*) FROM windows_snapshots").fetchone()[0] > 0
         for neighbor in snapshot.neighbors:
             # Address+MAC identifies a cached neighbor, not necessarily a physical device.
             previous = db.execute("SELECT 1 FROM windows_devices WHERE address=? AND mac=?", (neighbor.address, neighbor.mac_address)).fetchone()
