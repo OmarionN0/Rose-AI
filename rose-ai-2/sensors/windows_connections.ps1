@@ -20,7 +20,7 @@ do {
     $dnsNames = @{}
     # Read Windows' existing DNS cache only; no new DNS requests.
     Get-DnsClientCache -ErrorAction SilentlyContinue | ForEach-Object {
-      if ($_.Data -and $_.Entry -and $_.Type -in @(1,28)) {
+      if ($_.Data -and $_.Entry -and ([string]$_.Type -in @('1','28','A','AAAA'))) {
         $dnsNames[[string]$_.Data] = [string]$_.Entry
       }
     }
