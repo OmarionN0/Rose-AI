@@ -161,10 +161,12 @@ class WindowsConnection(BaseModel):
     state: str = Field(default="", max_length=40)
     pid: int = Field(ge=0)
     process_name: str = Field(default="", max_length=160)
+    remote_hostname: str = Field(default="", max_length=255)
 
 class WindowsNeighbor(BaseModel):
     address: str = Field(max_length=64)
     mac_address: str = Field(max_length=64)
+    hostname: str = Field(default="", max_length=255)
     interface_index: int = Field(ge=0)
 
 class WindowsSnapshot(BaseModel):
@@ -194,6 +196,35 @@ def windows_snapshot(snapshot: WindowsSnapshot):
             raise HTTPException(422, "Neighbor addresses must be local")
     with database() as db:
         db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS windows_devices (address TEXT NOT NULL, mac TEXT NOT NULL, hostname TEXT NOT NULL DEFAULT '', first_seen REAL NOT NULL, last_seen REAL NOT NULL, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(address,mac))")
+        db.execute("CREATE TABLE IF NOT EXISTS windows_baseline (process TEXT NOT NULL, remote TEXT NOT NULL, first_seen REAL NOT NULL, last_seen REAL NOT NULL, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(process,remote))")
+        db.execute("CREATE TABLE IF NOT EXISTS windows_anomalies (id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, description TEXT NOT NULL)")
+        existing_devices = db.execute("SELECT COUNT(*) FROM windows_devices").fetchone()[0]
+        existing_baselines = db.execute("SELECT COUNT(*) FROM windows_baseline").fetchone()[0]
+        for neighbor in snapshot.neighbors:
+            # Address+MAC identifies a cached neighbor, not necessarily a physical device.
+            previous = db.execute("SELECT 1 FROM windows_devices WHERE address=? AND mac=?", (neighbor.address, neighbor.mac_address)).fetchone()
+            if not previous and existing_devices:
+                db.execute("INSERT INTO windows_anomalies(created,kind,subject,description) VALUES(?,?,?,?)", (now,"new_neighbor",neighbor.address,"New IP/MAC pair observed in Windows neighbor cache; verify against your network inventory."))
+            db.execute("INSERT INTO windows_devices(address,mac,hostname,first_seen,last_seen,observations) VALUES(?,?,?,?,?,1) ON CONFLICT(address,mac) DO UPDATE SET last_seen=excluded.last_seen,observations=observations+1,hostname=CASE WHEN excluded.hostname!='' THEN excluded.hostname ELSE hostname END", (neighbor.address,neighbor.mac_address,neighbor.hostname,now,now))
+        seen_pairs = set()
+        for conn in snapshot.connections:
+            if conn.state.lower() != "established" or not conn.remote_address:
+                continue
+            try:
+                if not ipaddress.ip_address(conn.remote_address.split("%")[0]).is_global:
+                    continue
+            except ValueError:
+                continue
+            pair = ((conn.process_name or f"PID:{conn.pid}").lower(),conn.remote_address)
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            previous = db.execute("SELECT 1 FROM windows_baseline WHERE process=? AND remote=?", pair).fetchone()
+            if not previous and existing_baselines:
+                db.execute("INSERT INTO windows_anomalies(created,kind,subject,description) VALUES(?,?,?,?)", (now,"new_destination",pair[0],f"First observed connection to {pair[1]} for this process. This is not proof of malicious activity."))
+            db.execute("INSERT INTO windows_baseline(process,remote,first_seen,last_seen,observations) VALUES(?,?,?,?,1) ON CONFLICT(process,remote) DO UPDATE SET last_seen=excluded.last_seen,observations=observations+1", (*pair,now,now))
+        db.execute("DELETE FROM windows_anomalies WHERE id NOT IN (SELECT id FROM windows_anomalies ORDER BY id DESC LIMIT 500)")
         db.execute("INSERT INTO windows_snapshots(collected,hostname,payload) VALUES(?,?,?)", (snapshot.collected_at, snapshot.hostname, snapshot.model_dump_json()))
         db.execute("DELETE FROM windows_snapshots WHERE id NOT IN (SELECT id FROM windows_snapshots ORDER BY id DESC LIMIT 120)")
     return {"stored": True, "connections": len(snapshot.connections)}
@@ -244,3 +275,26 @@ def windows_assessment():
                 findings.append({"severity": "review", "rule": "Unencrypted remote-service port", "process": name, "pid": pid, "destination": f"{remote}:{remote_port}", "explanation": "Outbound traffic uses a port commonly associated with unencrypted Telnet. Verify the application and destination."})
                 seen.add(key)
     return {"connected": age < 90, "age_seconds": round(age), "hostname": snapshot["hostname"], "inspected": len(snapshot["connections"]), "findings": findings[:100], "finding_count": len(findings), "note": "Rule-based observations only. Not malware verdicts; absence of findings does not prove safety."}
+
+@router.get("/windows/devices")
+def windows_devices():
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_devices (address TEXT NOT NULL, mac TEXT NOT NULL, hostname TEXT NOT NULL DEFAULT '', first_seen REAL NOT NULL, last_seen REAL NOT NULL, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(address,mac))")
+        rows = db.execute("SELECT address,mac,hostname,first_seen,last_seen,observations FROM windows_devices ORDER BY last_seen DESC LIMIT 200").fetchall()
+    return {"devices": [dict(zip(("address","mac","hostname","first_seen","last_seen","observations"), row)) for row in rows], "note": "Passive neighbor cache inventory; IP/MAC changes, virtual interfaces and randomized addresses may produce duplicate devices."}
+
+@router.get("/windows/anomalies")
+def windows_anomalies(limit: int = 50):
+    limit = max(1,min(limit,100))
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_anomalies (id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL, description TEXT NOT NULL)")
+        rows = db.execute("SELECT id,created,kind,subject,description FROM windows_anomalies ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return {"observations": [dict(zip(("id","created","kind","subject","description"), row)) for row in rows], "note": "First-seen observations only, not threat verdicts. The first snapshot initializes the baseline."}
+
+@router.get("/windows/history")
+def windows_history(limit: int = 30):
+    limit = max(1,min(limit,120))
+    with database() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS windows_snapshots (id INTEGER PRIMARY KEY, collected REAL NOT NULL, hostname TEXT NOT NULL, payload TEXT NOT NULL)")
+        rows = db.execute("SELECT collected,hostname,payload FROM windows_snapshots ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return {"snapshots": [{"collected_at": t, "hostname": host, "connection_count": len(json.loads(payload).get("connections", [])), "neighbor_count": len(json.loads(payload).get("neighbors", []))} for t,host,payload in reversed(rows)], "note": "Last 120 snapshots retained; counts are connection records, not threat counts."}
