@@ -19,16 +19,19 @@ The implementation is **local-first and read-only**. Never expose the backend or
 - First-seen IP/MAC and process/destination pairs are recorded after the initial baseline.
 - `GET /soc/intelligence/alerts` supports `status=all|open|acknowledged|dismissed`.
 - `POST /soc/intelligence/alerts/triage` accepts `{"observation_id":1,"status":"acknowledged","note":"Reviewed"}`.
-- Risk scoring, adaptive behavioral models, notification delivery and suppression windows are **not implemented**. A new remote IP alone is weak evidence.
+- Explainable severity priority: first-seen observations = info, sensitive listeners = medium, public outbound Telnet = high. Scores represent **rule priority**, not probabilities.
+- `GET/POST /soc/intelligence/settings` configure alert **display** and minimum severity; collection/detection are not disabled.
+- Sensitive-listener and outbound Telnet rules use a 24-hour fingerprint cooldown.
+- Adaptive behavioral models, notifications, per-rule tuning, and reliable attack attribution are **not implemented**. A new remote IP alone is weak evidence.
 
 ## Phase 4 — Analytics
 - `GET /soc/intelligence/analytics` returns snapshot-count timeline, protocol breakdown, top processes and destination counts.
-- Dashboard displays summaries. These are **not** bandwidth measurements.
+- Dashboard displays summaries and a last-40-snapshot connection-count bar timeline. These are **not** bandwidth measurements.
 
 ## Phase 5 — Local AI analyst
 - `POST /soc/intelligence/analyst` accepts `{"question":"What looks unusual?"}`.
 - The request sends a bounded summary of local telemetry to the configured **local** Ollama model. It does not send the full snapshot or execute tools.
-- Model output can be mistaken; independently verify any finding.
+- Includes up to 10 recent observations and indicates whether telemetry is older than 90 seconds. Model output can be mistaken; independently verify any finding.
 
 ## Phase 6 — Release readiness and operations
 - Existing GitHub Actions workflows run Python tests and dashboard build on branch changes.
@@ -36,10 +39,10 @@ The implementation is **local-first and read-only**. Never expose the backend or
 - Start FastAPI on `127.0.0.1:8010`, dashboard on `127.0.0.1:5174`, and Windows sensor explicitly from Windows PowerShell.
 - Rotate tokens if exposed. Do not commit tokens or captured network snapshots.
 - SQLite data is stored under `~/.rose-ai-2/soc-events.sqlite3`; back it up with the application stopped.
-- The latest 120 snapshots and 500 first-seen observations are retained. Device and baseline tables currently grow without an automatic retention limit.
+- The latest 120 snapshots and 500 first-seen observations are retained. Device and process/destination baselines expire after 90 days without observation; triage rows for evicted alerts are removed on snapshot ingestion.
 - CI does not replace a live Windows/WSL integration test, performance benchmark, threat-detection validation, or security review.
 
-## Local smoke test
+## Additional Phase 3–6 validation\n- CI includes tests for 24-hour alert deduplication, severity thresholds, alert triage and a mocked local AI analyst.\n- Local Ollama model accuracy and PowerShell 5.1 sensor behavior require manual testing.\n- Detection display filters are **not** a sensor kill switch; stop the Windows collector to stop ingestion.\n\n## Local smoke test
 1. `git pull --ff-only` on `feature/rose-ai-2-core`.
 2. `cd rose-ai-2 && source .venv/bin/activate && python -m pytest -q`.
 3. `cd dashboard && npm run build`.
