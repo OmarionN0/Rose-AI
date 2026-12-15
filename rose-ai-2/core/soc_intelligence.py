@@ -177,7 +177,19 @@ def analyst(payload: AnalystQuestion):
     collected, raw = row
     data = json.loads(raw)
     connections = data.get("connections",[])
+    with database() as db:
+        initialize(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS windows_anomalies (
+            id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL,
+            subject TEXT NOT NULL, description TEXT NOT NULL)""")
+        alert_rows = db.execute("""SELECT kind,subject,description,created FROM windows_anomalies
+            ORDER BY id DESC LIMIT 10""").fetchall()
+    recent_alerts = [{"kind":k,"subject":sub,"description":desc,
+                      "age_seconds":round(max(0,time.time()-created))}
+                     for k,sub,desc,created in alert_rows]
     summary = {
+        "recent_observations":recent_alerts,
+        "telemetry_stale":time.time()-collected>90,
         "host":data.get("hostname","unknown"),"age_seconds":round(max(0,time.time()-collected)),
         "connection_count":len(connections),"neighbor_count":len(data.get("neighbors",[])),
         "process_counts":Counter(c.get("process_name") or "Unknown" for c in connections).most_common(15),
@@ -191,4 +203,6 @@ def analyst(payload: AnalystQuestion):
         result = local_chat(prompt)
     except OllamaError:
         raise HTTPException(503,"Local Ollama unavailable")
-    return {"answer":result["answer"],"model":result["model"],"snapshot_age_seconds":summary["age_seconds"],"executed":False,"note":"AI explanation based on summarized snapshot metadata; not a forensic verdict."}
+    return {"answer":result["answer"],"model":result["model"],"snapshot_age_seconds":summary["age_seconds"],
+            "telemetry_stale":summary["telemetry_stale"],"observations_used":len(recent_alerts),
+            "executed":False,"note":"AI explanation based on summarized snapshot metadata and recent observations; not a forensic verdict."}
