@@ -212,7 +212,7 @@ def windows_snapshot(snapshot: WindowsSnapshot):
         existing_devices += db.execute("SELECT COUNT(*) FROM windows_snapshots").fetchone()[0] > 0
         existing_baselines = db.execute("SELECT COUNT(*) FROM windows_baseline").fetchone()[0]
         existing_baselines += db.execute("SELECT COUNT(*) FROM windows_snapshots").fetchone()[0] > 0
-        for neighbor in snapshot.neighbors:
+        for neighbor in {(n.address,n.mac_address):n for n in snapshot.neighbors}.values():
             # Address+MAC identifies a cached neighbor, not necessarily a physical device.
             previous = db.execute("SELECT 1 FROM windows_devices WHERE address=? AND mac=?", (neighbor.address, neighbor.mac_address)).fetchone()
             if not previous and existing_devices:
@@ -235,6 +235,40 @@ def windows_snapshot(snapshot: WindowsSnapshot):
             if not previous and existing_baselines:
                 db.execute("INSERT INTO windows_anomalies(created,kind,subject,description) VALUES(?,?,?,?)", (now,"new_destination",pair[0],f"First observed connection to {pair[1]} for this process. This is not proof of malicious activity."))
             db.execute("INSERT INTO windows_baseline(process,remote,first_seen,last_seen,observations) VALUES(?,?,?,?,1) ON CONFLICT(process,remote) DO UPDATE SET last_seen=excluded.last_seen,observations=observations+1", (*pair,now,now))
+        # Conservative high-signal rules: report once per process/port/remote in a
+        # 24-hour window. A matching port is an investigation lead, not a verdict.
+        db.execute("""CREATE TABLE IF NOT EXISTS windows_detection_cooldowns (
+            fingerprint TEXT PRIMARY KEY, last_alert REAL NOT NULL)""")
+        sensitive_ports = {21,23,445,3389,5900}
+        seen_rules = set()
+        for conn in snapshot.connections:
+            state = conn.state.lower()
+            proc = (conn.process_name or f"PID:{conn.pid}").lower()
+            remote = conn.remote_address.split("%")[0]
+            local = conn.local_address.split("%")[0]
+            rule = None
+            subject = proc
+            if state in ("listen","listening") and conn.local_port in sensitive_ports and local not in ("127.0.0.1","::1"):
+                rule = ("sensitive_listener", f"{proc}:{conn.local_port}", f"{proc} listens on {local}:{conn.local_port}. Check whether remote access/file sharing is expected and firewall-restricted.")
+            elif state == "established" and conn.remote_port in (23,2323):
+                try:
+                    is_public = ipaddress.ip_address(remote).is_global
+                except ValueError:
+                    is_public = False
+                if is_public:
+                    rule = ("outbound_telnet", f"{proc}:{remote}:{conn.remote_port}", f"{proc} connected to {remote}:{conn.remote_port}, commonly associated with unencrypted remote access. Verify the destination.")
+            if rule is None:
+                continue
+            kind, fingerprint, description = rule
+            key = f"{snapshot.hostname}:{kind}:{fingerprint}"
+            if key in seen_rules:
+                continue
+            seen_rules.add(key)
+            previous = db.execute("SELECT last_alert FROM windows_detection_cooldowns WHERE fingerprint=?", (key,)).fetchone()
+            if previous is None or now-previous[0] >= 86400:
+                db.execute("INSERT INTO windows_anomalies(created,kind,subject,description) VALUES(?,?,?,?)", (now,kind,subject,description))
+                db.execute("INSERT INTO windows_detection_cooldowns(fingerprint,last_alert) VALUES(?,?) ON CONFLICT(fingerprint) DO UPDATE SET last_alert=excluded.last_alert", (key,now))
+        db.execute("DELETE FROM windows_detection_cooldowns WHERE last_alert < ?", (now-30*86400,))
         db.execute("DELETE FROM windows_anomalies WHERE id NOT IN (SELECT id FROM windows_anomalies ORDER BY id DESC LIMIT 500)")
         db.execute("INSERT INTO windows_snapshots(collected,hostname,payload) VALUES(?,?,?)", (snapshot.collected_at, snapshot.hostname, snapshot.model_dump_json()))
         db.execute("DELETE FROM windows_snapshots WHERE id NOT IN (SELECT id FROM windows_snapshots ORDER BY id DESC LIMIT 120)")
