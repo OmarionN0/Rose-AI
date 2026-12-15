@@ -5,6 +5,7 @@ import ipaddress
 import json
 import time
 from collections import Counter
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from .main import authorize
@@ -22,6 +23,12 @@ def initialize(db):
         observation_id INTEGER PRIMARY KEY, status TEXT NOT NULL, note TEXT NOT NULL,
         updated REAL NOT NULL)""")
     db.execute("CREATE INDEX IF NOT EXISTS idx_triage_updated ON alert_triage(updated)")
+    db.execute("""CREATE TABLE IF NOT EXISTS detection_settings (
+        id INTEGER PRIMARY KEY CHECK (id=1),
+        enabled INTEGER NOT NULL DEFAULT 1,
+        minimum_severity TEXT NOT NULL DEFAULT 'info',
+        updated REAL NOT NULL)""")
+    db.execute("INSERT OR IGNORE INTO detection_settings(id,enabled,minimum_severity,updated) VALUES(1,1,'info',0)")
 
 
 class DeviceLabel(BaseModel):
@@ -56,6 +63,39 @@ def devices():
     return {"devices": [dict(zip(("address","mac","hostname","first_seen","last_seen","observations","alias","trusted"),r)) for r in rows], "note": "Trusted means manually labeled, not security-verified."}
 
 
+SEVERITY = {"new_neighbor":"info", "new_destination":"info",
+            "sensitive_listener":"medium", "outbound_telnet":"high"}
+RANK = {"info":0,"low":1,"medium":2,"high":3,"critical":4}
+
+def classify_alert(kind, description):
+    severity = SEVERITY.get(kind, "info")
+    return {"severity":severity, "score": {"info":10,"low":25,"medium":50,"high":75,"critical":95}[severity],
+            "rationale": ("Port-based exposure or insecure protocol warrants review; "
+                          "this score is a rule priority, not a probability of compromise.")
+                         if kind in ("sensitive_listener","outbound_telnet")
+                         else "First-seen observation only; novelty does not establish malicious intent."}
+
+class DetectionSettings(BaseModel):
+    enabled: bool = True
+    minimum_severity: Literal["info","low","medium","high","critical"] = "info"
+
+@router.get("/settings")
+def get_detection_settings():
+    with database() as db:
+        initialize(db)
+        enabled,minimum,updated = db.execute("SELECT enabled,minimum_severity,updated FROM detection_settings WHERE id=1").fetchone()
+    return {"enabled":bool(enabled),"minimum_severity":minimum,"updated":updated,
+            "note":"These settings filter alert presentation; collection and detection still run."}
+
+@router.post("/settings")
+def set_detection_settings(payload: DetectionSettings):
+    with database() as db:
+        initialize(db)
+        db.execute("UPDATE detection_settings SET enabled=?,minimum_severity=?,updated=? WHERE id=1",
+                   (int(payload.enabled),payload.minimum_severity,time.time()))
+    return {"enabled":payload.enabled,"minimum_severity":payload.minimum_severity,
+            "note":"Display filtering only; detection and telemetry collection remain active."}
+
 class Triage(BaseModel):
     observation_id: int = Field(gt=0)
     status: str = Field(pattern="^(open|acknowledged|dismissed)$")
@@ -74,12 +114,15 @@ def triage(payload: Triage):
 
 
 @router.get("/alerts")
-def alerts(limit: int = 50, status: str = "all"):
+def alerts(limit: int = 50, status: str = "all", minimum_severity: str = "info"):
     limit = max(1,min(limit,100))
     if status not in ("all","open","acknowledged","dismissed"):
         raise HTTPException(422, "Invalid status")
+    if minimum_severity not in RANK:
+        raise HTTPException(422,"Invalid minimum severity")
     with database() as db:
         initialize(db)
+        configured = db.execute("SELECT enabled,minimum_severity FROM detection_settings WHERE id=1").fetchone()
         db.execute("""CREATE TABLE IF NOT EXISTS windows_anomalies (
             id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL,
             subject TEXT NOT NULL, description TEXT NOT NULL)""")
@@ -88,7 +131,16 @@ def alerts(limit: int = 50, status: str = "all"):
             FROM windows_anomalies a LEFT JOIN alert_triage t ON a.id=t.observation_id
             WHERE (?='all' OR COALESCE(t.status,'open')=?)
             ORDER BY a.id DESC LIMIT ?""", (status,status,limit)).fetchall()
-    return {"alerts": [dict(zip(("id","created","kind","subject","description","status","note"),r)) for r in rows], "note": "First-seen observations are not confirmed threats."}
+    if not configured[0]:
+        return {"alerts":[],"note":"Alert display disabled by settings; underlying observations are retained."}
+    threshold = max(RANK[minimum_severity],RANK.get(configured[1],0))
+    result = []
+    for row in rows:
+        alert = dict(zip(("id","created","kind","subject","description","status","note"),row))
+        alert.update(classify_alert(alert["kind"],alert["description"]))
+        if RANK[alert["severity"]] >= threshold:
+            result.append(alert)
+    return {"alerts":result, "note":"Priority scores are rule-derived, not probabilities of compromise."}
 
 
 @router.get("/analytics")
