@@ -270,6 +270,13 @@ def windows_snapshot(snapshot: WindowsSnapshot):
                 db.execute("INSERT INTO windows_detection_cooldowns(fingerprint,last_alert) VALUES(?,?) ON CONFLICT(fingerprint) DO UPDATE SET last_alert=excluded.last_alert", (key,now))
         db.execute("DELETE FROM windows_detection_cooldowns WHERE last_alert < ?", (now-30*86400,))
         db.execute("DELETE FROM windows_anomalies WHERE id NOT IN (SELECT id FROM windows_anomalies ORDER BY id DESC LIMIT 500)")
+        # Bound long-lived baseline tables and prune orphaned triage records.
+        db.execute("DELETE FROM windows_baseline WHERE last_seen < ?", (now-90*86400,))
+        db.execute("DELETE FROM windows_devices WHERE last_seen < ?", (now-90*86400,))
+        db.execute("""CREATE TABLE IF NOT EXISTS alert_triage (
+            observation_id INTEGER PRIMARY KEY, status TEXT NOT NULL,
+            note TEXT NOT NULL, updated REAL NOT NULL)""")
+        db.execute("DELETE FROM alert_triage WHERE observation_id NOT IN (SELECT id FROM windows_anomalies)")
         db.execute("INSERT INTO windows_snapshots(collected,hostname,payload) VALUES(?,?,?)", (snapshot.collected_at, snapshot.hostname, snapshot.model_dump_json()))
         db.execute("DELETE FROM windows_snapshots WHERE id NOT IN (SELECT id FROM windows_snapshots ORDER BY id DESC LIMIT 120)")
     return {"stored": True, "connections": len(snapshot.connections)}
