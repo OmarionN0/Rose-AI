@@ -102,3 +102,7 @@ def decide_approval(approval_id: str, request: ApprovalDecision):
 # SOC routes are read-only and use the same bearer-token authorization.
 from .soc import router as soc_router
 app.include_router(soc_router)
+
+# Additional authenticated, local-only SOC intelligence endpoints.
+from .soc_intelligence import router as intelligence_router
+app.include_router(intelligence_router)
