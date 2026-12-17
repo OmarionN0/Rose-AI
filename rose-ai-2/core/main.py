@@ -2,7 +2,7 @@
 import hmac
 import os
 from typing import Literal
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from .permissions import TOOLS, Decision, evaluate
 from .ollama_client import chat as ollama_chat, OllamaError
@@ -11,7 +11,14 @@ from . import approvals
 app = FastAPI(title="R.O.S.E. AI 2.0 Core", version="0.1.0", docs_url=None, redoc_url=None)
 
 
-def authorize(authorization: str | None = Header(default=None)):
+def dev_auth_enabled() -> bool:
+    return os.getenv("ROSE_DEV_NO_AUTH", "").lower() == "true"
+
+
+def authorize(request: Request, authorization: str | None = Header(default=None)):
+    # Explicit opt-in, loopback clients only. Never use with exposed/proxied API.
+    if dev_auth_enabled() and request.client and request.client.host in ("127.0.0.1", "::1"):
+        return
     token = os.getenv("ROSE_AI_TOKEN", "")
     if len(token) < 32:
         raise HTTPException(503, "Local authentication not configured")
@@ -35,7 +42,7 @@ class Plan(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "mode": "local_only"}
+    return {"status": "ok", "mode": "local_only", "dev_no_auth": dev_auth_enabled()}
 
 
 @app.get("/tools", dependencies=[Depends(authorize)])
