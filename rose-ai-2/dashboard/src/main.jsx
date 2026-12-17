@@ -30,6 +30,26 @@ function App() {
   const [kaliStatus, setKaliStatus] = useState(null);
   const [kaliHistory, setKaliHistory] = useState([]);
   const [kaliBusy, setKaliBusy] = useState(false);
+  const [kaliAnalysis, setKaliAnalysis] = useState({});
+  const [kaliComparisons, setKaliComparisons] = useState({});
+  const [kaliAnalyzing, setKaliAnalyzing] = useState(null);
+  async function analyzeKaliScan(scanId) {
+    if (needsToken) { setSettings(true); return; }
+    setKaliAnalyzing(scanId); setError('');
+    try {
+      const result = await request('/soc/kali/analyze', {method:'POST',body:JSON.stringify({scan_id:scanId})});
+      setKaliAnalysis(prev => ({...prev,[scanId]:result}));
+    } catch (e) { setError(e.message); } finally { setKaliAnalyzing(null); }
+  }
+  async function compareKaliScan(scanId) {
+    if (needsToken) { setSettings(true); return; }
+    try {
+      const result = await request('/soc/kali/compare/'+encodeURIComponent(scanId));
+      setKaliComparisons(prev => ({...prev,[scanId]:result}));
+      setError('');
+    } catch (e) { setError(e.message); }
+  }
+
   async function refreshKali() {
     if (needsToken) { setSettings(true); return; }
     try {
@@ -187,6 +207,9 @@ function App() {
               {!kaliHistory.length&&<p>No scans recorded yet. Select Check connection / Refresh to load existing results.</p>}
               {kaliHistory.map(scan=><div className="soc-event" key={scan.id}><strong>{scan.target} · {new Date(scan.scanned_at*1000).toLocaleString()}</strong>
                 {(scan.ports||[]).map((p,i)=><small key={i}>{p.port}/{p.protocol} · {p.state} · {p.service} {p.product}</small>)}
+                <div><button type="button" disabled={kaliAnalyzing!==null} onClick={()=>analyzeKaliScan(scan.id)}>{kaliAnalyzing===scan.id?'Analyzing…':'Analyze with R.O.S.E.'}</button> <button type="button" onClick={()=>compareKaliScan(scan.id)}>Compare to previous</button></div>
+                {kaliAnalysis[scan.id]&&<div className="soc-result"><strong>R.O.S.E. AI Analysis · {kaliAnalysis[scan.id].model}</strong><p style={{whiteSpace:'pre-wrap'}}>{kaliAnalysis[scan.id].analysis}</p><small>{kaliAnalysis[scan.id].note}</small></div>}
+                {kaliComparisons[scan.id]&&<div className="soc-result"><strong>Changes since previous scan</strong><p>{kaliComparisons[scan.id].previous_scan_id?'Previous scan #'+kaliComparisons[scan.id].previous_scan_id:'No previous scan available'}</p><small>Newly open: {kaliComparisons[scan.id].newly_open.join(', ')||'None detected'}</small><small>Newly closed: {kaliComparisons[scan.id].newly_closed.join(', ')||'None detected'}</small><small>{kaliComparisons[scan.id].note}</small></div>}
                 <small>Port and service observations are not proof of vulnerabilities.</small>
               </div>)}
             </div>
