@@ -12,6 +12,8 @@ const starters = [
 
 function App() {
   const [token, setToken] = useState('');
+  const [devNoAuth, setDevNoAuth] = useState(false);
+  const needsToken = !token && !devNoAuth;
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -29,7 +31,7 @@ function App() {
   const [kaliHistory, setKaliHistory] = useState([]);
   const [kaliBusy, setKaliBusy] = useState(false);
   async function refreshKali() {
-    if (!token) { setSettings(true); return; }
+    if (needsToken) { setSettings(true); return; }
     try {
       const [status, history] = await Promise.all([request('/soc/kali/status'), request('/soc/kali/history')]);
       setKaliStatus(status); setKaliHistory(history.scans || []); setError('');
@@ -37,7 +39,7 @@ function App() {
   }
   async function runKaliScan(e) {
     e.preventDefault();
-    if (!token) { setSettings(true); return; }
+    if (needsToken) { setSettings(true); return; }
     if (!window.confirm('Run an active Nmap scan against ' + kaliTarget + '? Confirm you own or are authorized to test this host.')) return;
     setKaliBusy(true); setError('');
     try {
@@ -96,14 +98,14 @@ function App() {
   const [socForm, setSocForm] = useState({protocol:'tcp',port:'443',direction:'outbound',expected:'allow',observed:'unknown',tunnel_up:true,public_ip_before:'1.1.1.1',public_ip_after:'1.1.1.1',dns_resolvers:'',flows:'[{"source":"192.168.1.10","destination":"1.1.1.1","protocol":"tcp","bytes":2048}]',category:'network',severity:'info',source:'',destination:'',summary:''});
   const setSocField = (name, value) => setSocForm(s => ({...s,[name]:value}));
   async function socCall(path, payload) {
-    if (!token) { setSettings(true); return; }
+    if (needsToken) { setSettings(true); return; }
     setSocLoading(true); setError('');
     try { setSocResult(await request('/soc/'+path,{method:'POST',body:JSON.stringify(payload)})); if(path==='events') await socRefresh(); }
     catch(e) { setError(e.message); } finally { setSocLoading(false); }
   }
-  async function windowsRefresh() { if(!token){setSettings(true);return;} try {const [snapshot, assessment, devices, anomalies, history] = await Promise.all([request('/soc/windows/latest'),request('/soc/windows/assessment'),request('/soc/windows/devices'),request('/soc/windows/anomalies'),request('/soc/windows/history')]);setWindowsTelemetry(snapshot);setWindowsAssessment(assessment);setWindowsDevices(devices.devices||[]);setWindowsAnomalies(anomalies.observations||[]);setWindowsHistory(history.snapshots||[]);await refreshIntelligence();setError('');}catch(e){setError(e.message);} }
+  async function windowsRefresh() { if(needsToken){setSettings(true);return;} try {const [snapshot, assessment, devices, anomalies, history] = await Promise.all([request('/soc/windows/latest'),request('/soc/windows/assessment'),request('/soc/windows/devices'),request('/soc/windows/anomalies'),request('/soc/windows/history')]);setWindowsTelemetry(snapshot);setWindowsAssessment(assessment);setWindowsDevices(devices.devices||[]);setWindowsAnomalies(anomalies.observations||[]);setWindowsHistory(history.snapshots||[]);await refreshIntelligence();setError('');}catch(e){setError(e.message);} }
   async function socRefresh() {
-    if (!token) { setSettings(true); return; }
+    if (needsToken) { setSettings(true); return; }
     try { setSocEvents(await request('/soc/events')); } catch(e) { setError(e.message); }
   }
   function socSubmit(e) {
@@ -118,18 +120,18 @@ function App() {
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
   useEffect(() => {
-    fetch('/api/health').then(r => { if (!r.ok) throw Error(); return r.json(); }).then(() => setHealth('online')).catch(() => setHealth('offline'));
+    fetch('/api/health').then(r => { if (!r.ok) throw Error(); return r.json(); }).then(data => { setHealth('online'); setDevNoAuth(!!data.dev_no_auth); }).catch(() => setHealth('offline'));
   }, []);
 
   async function request(path, options = {}) {
-    const response = await fetch('/api' + path, { ...options, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(options.headers || {}) } });
+    const response = await fetch('/api' + path, { ...options, headers: { ...(token ? {Authorization: 'Bearer ' + token} : {}), 'Content-Type': 'application/json', ...(options.headers || {}) } });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Request failed');
     return data;
   }
   async function send(e) {
     e?.preventDefault();
-    if (!token || !draft.trim() || busy) { if (!token) setSettings(true); return; }
+    if (needsToken || !draft.trim() || busy) { if (needsToken) setSettings(true); return; }
     const text = draft.trim(); setDraft(''); setError(''); setBusy(true);
     setMessages(m => [...m, { role: 'user', content: text }]);
     try {
@@ -138,7 +140,7 @@ function App() {
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   async function refresh() {
-    if (!token) { setSettings(true); return; }
+    if (needsToken) { setSettings(true); return; }
     try { setApprovals(await request('/approvals')); setError(''); } catch (err) { setError(err.message); }
   }
   async function decide(item, approve) {
