@@ -106,3 +106,7 @@ app.include_router(soc_router)
 # Additional authenticated, local-only SOC intelligence endpoints.
 from .soc_intelligence import router as intelligence_router
 app.include_router(intelligence_router)
+
+# Scoped Kali WSL2 diagnostics (explicit target allowlist required).
+from .kali_runner import router as kali_router
+app.include_router(kali_router)
