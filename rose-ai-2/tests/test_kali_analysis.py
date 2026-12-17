@@ -9,7 +9,7 @@ from core.soc import database
 
 def test_analysis_and_comparison(monkeypatch, tmp_path):
     monkeypatch.setenv("ROSE_DEV_NO_AUTH", "true")
-    monkeypatch.setenv("ROSE_SOC_DB", str(tmp_path / "kali-tests.sqlite3"))
+    monkeypatch.setattr("core.soc.DB", tmp_path / "kali-tests.sqlite3")
     # Mock local Ollama so the test never requires a running model.
     with patch("core.kali_runner.execute") as execute, patch("core.ollama_client.chat") as chat:
         execute.return_value.returncode = 0
