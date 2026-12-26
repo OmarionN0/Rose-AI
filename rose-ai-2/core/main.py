@@ -117,3 +117,9 @@ app.include_router(intelligence_router)
 # Scoped Kali WSL2 diagnostics (explicit target allowlist required).
 from .kali_runner import router as kali_router
 app.include_router(kali_router)
+
+# Passive network discovery and historical ghost-device heuristics.
+from .network_discovery import router as network_router
+app.include_router(network_router)
+from .ghost_detection import router as ghost_router
+app.include_router(ghost_router)
