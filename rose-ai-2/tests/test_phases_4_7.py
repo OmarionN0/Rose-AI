@@ -64,6 +64,13 @@ def test_offline_analysis_and_case_lifecycle(monkeypatch,tmp_path):
         report=client.get(f"/soc/operations/cases/{case_id}/report")
         assert report.status_code==200
         assert report.json()["executed"] is False
+        assert [event["type"] for event in report.json()["timeline"]] == ["created","status_changed"]
+        assert report.json()["timeline"][1]["note"] == "Reviewing benign explanations"
+        assert client.post(f"/soc/operations/cases/{case_id}/update",
+            json={"status":"resolved","note":""}).status_code == 200
+        final = client.get(f"/soc/operations/cases/{case_id}/report").json()
+        assert final["notes"] == "Reviewing benign explanations"
+        assert len(final["timeline"]) == 3
         assert "No verified attack" in report.json()["conclusion"]
         assert client.post("/soc/operations/scan",json={"target":"8.8.8.8"}).status_code==404
 
