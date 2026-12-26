@@ -131,3 +131,9 @@ app.include_router(packets_router)
 # Manual device baselines and passive evidence-qualified SOC correlation.
 from .soc_correlation import router as correlation_router
 app.include_router(correlation_router)
+
+# Passive threat detection, investigation workflows and local model streaming.
+from .soc_operations import router as operations_router
+app.include_router(operations_router)
+from .analyst_stream import router as analyst_stream_router
+app.include_router(analyst_stream_router)
