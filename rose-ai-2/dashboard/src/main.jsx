@@ -26,6 +26,15 @@ function App() {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [flightKey, setFlightKey] = useState(0);
   const [socTab, setSocTab] = useState('ip');
+  const [networkInfo, setNetworkInfo] = useState(null);
+  const [ghostInfo, setGhostInfo] = useState(null);
+  async function refreshNetworkIntelligence() {
+    if (needsToken) { setSettings(true); return; }
+    try {
+      const [network, ghost] = await Promise.all([request('/soc/network/local'),request('/soc/ghost/assessment')]);
+      setNetworkInfo(network); setGhostInfo(ghost); setError('');
+    } catch (e) { setError(e.message); }
+  }
   const [kaliTarget, setKaliTarget] = useState('127.0.0.1');
   const [kaliStatus, setKaliStatus] = useState(null);
   const [kaliHistory, setKaliHistory] = useState([]);
@@ -194,10 +203,27 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['events','Event Log'],['windows','Windows Live'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',events:'Security Event Log',windows:'Windows Host Telemetry',kali:'Kali Security Lab'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',kali:'Kali Security Lab'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
+          {(socTab==='network'||socTab==='ghost')&&<div className="soc-result">
+            <div className="soc-events-title"><strong>Passive network intelligence</strong><button onClick={refreshNetworkIntelligence}>Refresh observations</button></div>
+            <p>No active probing or allowlist changes. Windows inventory depends on existing sensor snapshots.</p>
+            {socTab==='network'&&<div>
+              {!networkInfo&&<p>Select Refresh observations to read local Ubuntu WSL2 interfaces.</p>}
+              {(networkInfo?.interfaces||[]).map((item,i)=><div className="soc-event" key={i}><strong>{item.name} · {item.state}</strong><small>MAC: {item.mac||'Unavailable'}</small>{item.addresses.map((a,j)=><small key={j}>{a.address}/{a.prefix} · {a.network}</small>)}</div>)}
+              {(networkInfo?.default_routes||[]).map((route,i)=><p key={i}>Gateway: {route.gateway} via {route.interface}</p>)}
+              {networkInfo&&<small>{networkInfo.note}</small>}
+            </div>}
+            {socTab==='ghost'&&<div>
+              {!ghostInfo&&<p>Select Refresh observations to review the existing Windows device inventory.</p>}
+              {ghostInfo&&<p>{ghostInfo.devices.length} historical device identities · {ghostInfo.unrecognized_count} unrecognized · {ghostInfo.findings.length} identity observations</p>}
+              {(ghostInfo?.findings||[]).map((f,i)=><div className="soc-event" key={i}><strong>{f.kind} · {f.address||f.mac}</strong><small>{f.explanation}</small></div>)}
+              {(ghostInfo?.devices||[]).map((d,i)=><div className="soc-event" key={i}><strong>{d.alias||d.hostname||d.address} · {d.classification}</strong><small>{d.address} · {d.mac} · seen {d.observations} time(s)</small></div>)}
+              {ghostInfo&&<small>{ghostInfo.note}</small>}
+            </div>}
+          </div>}
           {socTab==='kali'&&<div className="soc-result">
             <div className="soc-events-title"><strong>Kali WSL2 · {kaliStatus?.available?'Nmap available':'Not checked'}</strong><button onClick={refreshKali}>Check connection / Refresh</button></div>
             <p>Active service discovery is limited to loopback or explicitly configured authorized IP ranges. Scans run in Kali WSL2, not Ubuntu.</p>
