@@ -26,6 +26,33 @@ function App() {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [flightKey, setFlightKey] = useState(0);
   const [socTab, setSocTab] = useState('ip');
+  const [correlation, setCorrelation] = useState(null);
+  const [baselineMac, setBaselineMac] = useState('');
+  const [baselineIp, setBaselineIp] = useState('');
+  const [baselineAlias, setBaselineAlias] = useState('');
+  const [investigationStatus, setInvestigationStatus] = useState('investigating');
+  const [investigationNote, setInvestigationNote] = useState('');
+  async function refreshCorrelation() {
+    if (needsToken) { setSettings(true); return; }
+    try { setCorrelation(await request('/soc/correlation/overview')); setError(''); }
+    catch(e) { setError(e.message); }
+  }
+  async function saveBaseline(e) {
+    e.preventDefault();
+    if (needsToken) { setSettings(true); return; }
+    if (!window.confirm('Record this manual device baseline? This does not verify ownership or trust.')) return;
+    try {
+      await request('/soc/correlation/baseline',{method:'POST',body:JSON.stringify({mac:baselineMac,address:baselineIp,alias:baselineAlias})});
+      await refreshCorrelation();
+    } catch(e) { setError(e.message); }
+  }
+  async function saveInvestigation(mac) {
+    if (needsToken) { setSettings(true); return; }
+    try {
+      await request('/soc/correlation/investigation',{method:'POST',body:JSON.stringify({mac,status:investigationStatus,note:investigationNote})});
+      await refreshCorrelation();
+    } catch(e) { setError(e.message); }
+  }
   const [packetFile, setPacketFile] = useState(null);
   const [packetResult, setPacketResult] = useState(null);
   const [packetHistory, setPacketHistory] = useState([]);
@@ -227,10 +254,32 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['correlation','SOC Correlation'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',kali:'Kali Security Lab'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',correlation:'SOC Correlation',kali:'Kali Security Lab'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
+          {socTab==='correlation'&&<div className="soc-result">
+            <div className="soc-events-title"><strong>Device baselines and offline evidence correlation</strong><button onClick={refreshCorrelation}>Refresh correlation</button></div>
+            <p>Manual baselines are assertions, not proof of device identity. Packet IP matches are not verified attribution.</p>
+            <form onSubmit={saveBaseline}>
+              <label>MAC address<input value={baselineMac} onChange={e=>setBaselineMac(e.target.value)} placeholder="AA:BB:CC:DD:EE:FF" required/></label>
+              <label>Baseline IP<input value={baselineIp} onChange={e=>setBaselineIp(e.target.value)} placeholder="192.168.56.10" required/></label>
+              <label>Device alias<input value={baselineAlias} onChange={e=>setBaselineAlias(e.target.value)} placeholder="Lab workstation"/></label>
+              <button type="submit">Record manual baseline</button>
+            </form>
+            {correlation&&<div>
+              <p>{correlation.baselines.length} baselines · {correlation.packet_links.length} packet/IP links · {correlation.findings.length} observations</p>
+              {correlation.baselines.map(b=><div className="soc-event" key={b.mac}><strong>{b.alias||b.mac}</strong><small>{b.mac} · baseline IP {b.address}</small>
+                <button onClick={()=>{setBaselineMac(b.mac);setBaselineIp(b.address);setBaselineAlias(b.alias);}}>Edit in form</button>
+                <button onClick={()=>saveInvestigation(b.mac)}>Record investigation update</button></div>)}
+              <label>Investigation status<select value={investigationStatus} onChange={e=>setInvestigationStatus(e.target.value)}><option value="open">Open</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select></label>
+              <label>Investigation note<input value={investigationNote} onChange={e=>setInvestigationNote(e.target.value)}/></label>
+              {correlation.findings.map((f,i)=><div className="soc-event" key={i}><strong>{f.kind} · {f.address}</strong><small>{f.explanation}</small></div>)}
+              {correlation.packet_links.slice(0,50).map((link,i)=><div className="soc-event" key={i}><strong>{link.address} · {link.filename}</strong><small>{link.baseline_candidates.length} baseline candidate(s). {link.explanation}</small></div>)}
+              {correlation.investigations.map(item=><div className="soc-event" key={item.id}><strong>{item.mac} · {item.status}</strong><small>{item.note||'No note'}</small></div>)}
+              <small>{correlation.note}</small>
+            </div>}
+          </div>}
           {socTab==='packets'&&<div className="soc-result">
             <strong>Offline PCAP / PCAPNG Inspector</strong>
             <p>Analyze up to 4 MiB of authorized capture data. Metadata only; no live capture or packet payload storage.</p>
