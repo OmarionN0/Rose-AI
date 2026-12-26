@@ -45,3 +45,9 @@ Import an authorized offline capture in **Cybersecurity SOC → Threat Operation
 ## Known limitations
 
 This is an initial, bounded implementation, not a production SIEM or comprehensive intrusion detection system. PCAPNG parsing is limited by the existing parser. DNS detection currently uses ports and responder addresses rather than full DNS answer validation. Live sensor collection, active lab-only load testing, richer timelines and analyst export formats remain future work. Attribution is not verified; packet timestamps and capture completeness affect interpretation.
+
+## Incremental investigation UI follow-up
+
+The Threat Operations tab now links cases to an explicitly selected capture analysis, allows severity selection, updates case status and notes, displays structured JSON reports and invokes local AI case review. Its analyst view consumes NDJSON incrementally, and its analysis list displays the first 30 one-second traffic buckets as a textual timeline. This is a preliminary timeline, not a chart or a full forensic event sequence.
+
+Active isolated-lab load generation is intentionally not exposed: the approved passive implementation does not have a proven isolated-network enforcement mechanism or a bounded traffic-generation harness. This remains incomplete until a separately reviewed lab-only design and tests exist.
