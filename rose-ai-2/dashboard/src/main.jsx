@@ -29,6 +29,23 @@ function App() {
   const [ops, setOps] = useState(null);
   const [opsFile, setOpsFile] = useState(null);
   const [opsTitle, setOpsTitle] = useState('');
+  const [opsAnalysisId, setOpsAnalysisId] = useState('');
+  const [opsSeverity, setOpsSeverity] = useState('low');
+  const [opsCaseStatus, setOpsCaseStatus] = useState('investigating');
+  const [opsCaseNote, setOpsCaseNote] = useState('');
+  const [opsCaseDetails, setOpsCaseDetails] = useState({});
+  async function updateOpsCase(id) {
+    try { await request('/soc/operations/cases/'+id+'/update',{method:'POST',body:JSON.stringify({status:opsCaseStatus,note:opsCaseNote})});await refreshOps(); }
+    catch(e){setError(e.message);}
+  }
+  async function showOpsReport(id) {
+    try {const data=await request('/soc/operations/cases/'+id+'/report');setOpsCaseDetails(prev=>({...prev,[id]:JSON.stringify(data,null,2)}));}
+    catch(e){setError(e.message);}
+  }
+  async function reviewOpsCase(id) {
+    try {const data=await request('/soc/operations/ai/review',{method:'POST',body:JSON.stringify({case_id:id})});setOpsCaseDetails(prev=>({...prev,[id]:data.answer}));}
+    catch(e){setError(e.message);}
+  }
   const [opsQuestion, setOpsQuestion] = useState('');
   const [opsAnswer, setOpsAnswer] = useState('');
   async function refreshOps() {
@@ -49,7 +66,7 @@ function App() {
   async function createOpsCase(e) {
     e.preventDefault();
     try {
-      await request('/soc/operations/cases',{method:'POST',body:JSON.stringify({title:opsTitle,severity:'low'})});
+      await request('/soc/operations/cases',{method:'POST',body:JSON.stringify({title:opsTitle,severity:opsSeverity,analysis_id:opsAnalysisId?Number(opsAnalysisId):null})});
       setOpsTitle(''); await refreshOps();
     } catch(e) { setError(e.message); }
   }
@@ -58,9 +75,19 @@ function App() {
     try {
       const response = await fetch('/api/soc/analyst/stream',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({question:opsQuestion})});
       if (!response.ok) throw Error('Analyst unavailable');
-      const raw=await response.text();
-      const pieces=raw.trim().split(String.fromCharCode(10)).map(line=>JSON.parse(line));
-      setOpsAnswer(pieces.map(part=>part.token||part.error||'').join(''));
+      if (!response.body) throw Error('Streaming unavailable');
+      const reader=response.body.getReader(), decoder=new TextDecoder();
+      let pending='';
+      while(true){
+        const {done,value}=await reader.read();
+        pending+=decoder.decode(value||new Uint8Array(),{stream:!done});
+        const lines=pending.split(String.fromCharCode(10));pending=lines.pop();
+        if(done&&pending.trim()){lines.push(pending);pending='';}
+        for(const line of lines){if(!line.trim())continue;const item=JSON.parse(line);
+          if(item.error)throw Error(item.error);
+          if(item.token)setOpsAnswer(prev=>prev+item.token);}
+        if(done)break;
+      }
     } catch(e) { setError(e.message); }
   }
   const [correlation, setCorrelation] = useState(null);
@@ -300,12 +327,23 @@ function App() {
             <p>ARP and DNS anomalies, SYN volume, traffic spikes, incident cases and local AI. All findings require review.</p>
             <form onSubmit={importOps}><input type="file" accept=".pcap,.pcapng" onChange={e=>setOpsFile(e.target.files[0])}/><button>Analyze offline capture</button></form>
             <button onClick={refreshOps}>Refresh findings and cases</button>
-            <form onSubmit={createOpsCase}><input value={opsTitle} onChange={e=>setOpsTitle(e.target.value)} placeholder="New investigation title" required/><button>Create case</button></form>
+            <form onSubmit={createOpsCase}><input value={opsTitle} onChange={e=>setOpsTitle(e.target.value)} placeholder="New investigation title" required/>
+              <select value={opsSeverity} onChange={e=>setOpsSeverity(e.target.value)}><option value="info">Info</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+              <select value={opsAnalysisId} onChange={e=>setOpsAnalysisId(e.target.value)}><option value="">No linked analysis</option>{(ops?.analyses||[]).map(a=><option key={a.id} value={a.id}>Analysis #{a.id}: {a.filename}</option>)}</select>
+              <button>Create case</button></form>
+            <label>Update status<select value={opsCaseStatus} onChange={e=>setOpsCaseStatus(e.target.value)}><option value="open">Open</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select></label>
+            <label>Investigation note<input value={opsCaseNote} onChange={e=>setOpsCaseNote(e.target.value)} maxLength={1000}/></label>
             <form onSubmit={askOps}><input value={opsQuestion} onChange={e=>setOpsQuestion(e.target.value)} placeholder="Ask local defensive analyst" required/><button>Stream analyst response</button></form>
             <pre style={{whiteSpace:'pre-wrap'}}>{opsAnswer}</pre>
             {(ops?.analyses||[]).map(a=><div className="soc-event" key={a.id}><strong>{a.filename}: {a.packet_count} packets</strong>
+              <small>Peak: {a.peak_packets_per_second} packets/s · Protocols: {JSON.stringify(a.protocols)}</small>
+              <small>Timeline: {(a.timeline||[]).slice(0,30).map(t=>t.packets).join(' · ')||'No packet samples'} (packets per second, first 30 buckets)</small>
               {a.findings.map((f,i)=><small key={i}>{f.kind}: {f.explanation}</small>)}</div>)}
-            {(ops?.cases||[]).map(c=><div className="soc-event" key={c.id}><strong>Case {c.id}: {c.title}</strong><small>{c.status} · {c.severity}</small></div>)}
+            {(ops?.cases||[]).map(c=><div className="soc-event" key={c.id}><strong>Case {c.id}: {c.title}</strong><small>{c.status} · {c.severity} · linked analysis {c.analysis_id||'none'}</small>
+              <button onClick={()=>updateOpsCase(c.id)}>Update case</button>
+              <button onClick={()=>showOpsReport(c.id)}>View JSON report</button>
+              <button onClick={()=>reviewOpsCase(c.id)}>Local AI case review</button>
+              {opsCaseDetails[c.id]&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{opsCaseDetails[c.id]}</pre>}</div>)}
           </div>}
           {socTab==='correlation'&&<div className="soc-result">
             <div className="soc-events-title"><strong>Device baselines and offline evidence correlation</strong><button onClick={refreshCorrelation}>Refresh correlation</button></div>
