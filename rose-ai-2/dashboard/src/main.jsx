@@ -26,6 +26,30 @@ function App() {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [flightKey, setFlightKey] = useState(0);
   const [socTab, setSocTab] = useState('ip');
+  const [packetFile, setPacketFile] = useState(null);
+  const [packetResult, setPacketResult] = useState(null);
+  const [packetHistory, setPacketHistory] = useState([]);
+  const [packetBusy, setPacketBusy] = useState(false);
+  async function loadPacketHistory() {
+    if (needsToken) { setSettings(true); return; }
+    try { const data = await request('/soc/packets/history'); setPacketHistory(data.analyses || []); setError(''); }
+    catch (e) { setError(e.message); }
+  }
+  async function analyzePacketFile(e) {
+    e.preventDefault();
+    if (needsToken) { setSettings(true); return; }
+    if (!packetFile) { setError('Choose a PCAP or PCAPNG file.'); return; }
+    if (packetFile.size > 4*1024*1024) { setError('Capture must be 4 MiB or smaller.'); return; }
+    setPacketBusy(true); setError('');
+    try {
+      const bytes = new Uint8Array(await packetFile.arrayBuffer());
+      let binary = '';
+      for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+      const result = await request('/soc/packets/analyze',{method:'POST',body:JSON.stringify({filename:packetFile.name,content_base64:btoa(binary)})});
+      setPacketResult(result);
+      await loadPacketHistory();
+    } catch(e) { setError(e.message); } finally { setPacketBusy(false); }
+  }
   const [networkInfo, setNetworkInfo] = useState(null);
   const [ghostInfo, setGhostInfo] = useState(null);
   async function refreshNetworkIntelligence() {
@@ -203,10 +227,26 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',kali:'Kali Security Lab'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',kali:'Kali Security Lab'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
+          {socTab==='packets'&&<div className="soc-result">
+            <strong>Offline PCAP / PCAPNG Inspector</strong>
+            <p>Analyze up to 4 MiB of authorized capture data. Metadata only; no live capture or packet payload storage.</p>
+            <form onSubmit={analyzePacketFile}>
+              <input type="file" accept=".pcap,.pcapng" onChange={e=>setPacketFile(e.target.files?.[0]||null)}/>
+              <button type="submit" disabled={packetBusy}>{packetBusy?'Analyzing...':'Analyze capture'}</button>
+            </form>
+            <button onClick={loadPacketHistory}>Refresh analysis history</button>
+            {packetResult&&<div><p>{packetResult.packet_count} packets · {packetResult.duration_seconds}s · {packetResult.findings.length} observations</p>
+              <p>Protocols: {JSON.stringify(packetResult.protocols)}</p>
+              <p>DNS destination-port packets: {packetResult.dns_destination_port_53_packets}</p>
+              {packetResult.findings.map((f,i)=><div className="soc-event" key={i}><strong>{f.kind} · {f.source}</strong><small>{f.explanation}</small></div>)}
+              <small>{packetResult.note}</small>
+            </div>}
+            {packetHistory.slice(0,10).map((item)=><div className="soc-event" key={item.id}><strong>{item.filename} · {item.packet_count} packets</strong><small>{item.findings.length} observations · {new Date(item.created*1000).toLocaleString()}</small></div>)}
+          </div>}
           {(socTab==='network'||socTab==='ghost')&&<div className="soc-result">
             <div className="soc-events-title"><strong>Passive network intelligence</strong><button onClick={refreshNetworkIntelligence}>Refresh observations</button></div>
             <p>No active probing or allowlist changes. Windows inventory depends on existing sensor snapshots.</p>
