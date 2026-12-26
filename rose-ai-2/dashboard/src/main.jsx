@@ -58,7 +58,9 @@ function App() {
     try {
       const response = await fetch('/api/soc/analyst/stream',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({question:opsQuestion})});
       if (!response.ok) throw Error('Analyst unavailable');
-      setOpsAnswer(await response.text());
+      const raw=await response.text();
+      const pieces=raw.trim().split(String.fromCharCode(10)).map(line=>JSON.parse(line));
+      setOpsAnswer(pieces.map(part=>part.token||part.error||'').join(''));
     } catch(e) { setError(e.message); }
   }
   const [correlation, setCorrelation] = useState(null);
