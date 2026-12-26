@@ -26,6 +26,75 @@ function App() {
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [flightKey, setFlightKey] = useState(0);
   const [socTab, setSocTab] = useState('ip');
+  const [operations, setOperations] = useState(null);
+  const [threatFile, setThreatFile] = useState(null);
+  const [threatBusy, setThreatBusy] = useState(false);
+  const [caseTitle, setCaseTitle] = useState('');
+  const [caseSeverity, setCaseSeverity] = useState('low');
+  const [caseAnalysisId, setCaseAnalysisId] = useState('');
+  const [caseNote, setCaseNote] = useState('');
+  const [caseStatus, setCaseStatus] = useState('investigating');
+  const [aiCaseReview, setAiCaseReview] = useState({});
+  const [analystQuestion, setAnalystQuestion] = useState('');
+  const [analystOutput, setAnalystOutput] = useState('');
+  const [analystBusy, setAnalystBusy] = useState(false);
+  async function refreshOperations() {
+    if (needsToken) { setSettings(true); return; }
+    try { setOperations(await request('/soc/operations/overview')); setError(''); }
+    catch(e) { setError(e.message); }
+  }
+  async function analyzeThreatCapture(e) {
+    e.preventDefault();
+    if (needsToken) { setSettings(true); return; }
+    if (!threatFile || threatFile.size>4*1024*1024) { setError('Choose a capture up to 4 MiB.'); return; }
+    setThreatBusy(true); setError('');
+    try {
+      const bytes=new Uint8Array(await threatFile.arrayBuffer());
+      let binary='';
+      for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      await request('/soc/operations/analyze',{method:'POST',body:JSON.stringify({filename:threatFile.name,content_base64:btoa(binary)})});
+      await refreshOperations();
+    }catch(e){setError(e.message);}finally{setThreatBusy(false);}
+  }
+  async function createIncident(e) {
+    e.preventDefault();
+    if (needsToken) { setSettings(true); return; }
+    try {
+      await request('/soc/operations/cases',{method:'POST',body:JSON.stringify({title:caseTitle,severity:caseSeverity,
+        analysis_id:caseAnalysisId?Number(caseAnalysisId):null,note:caseNote})});
+      setCaseTitle(''); await refreshOperations();
+    }catch(e){setError(e.message);}
+  }
+  async function updateIncident(id) {
+    try { await request('/soc/operations/cases/'+id+'/update',{method:'POST',
+      body:JSON.stringify({status:caseStatus,note:caseNote})}); await refreshOperations(); }
+    catch(e){setError(e.message);}
+  }
+  async function reviewIncident(id) {
+    try { const data=await request('/soc/operations/ai/review',{method:'POST',body:JSON.stringify({case_id:id})});
+      setAiCaseReview(prev=>({...prev,[id]:data.answer})); }catch(e){setError(e.message);}
+  }
+  async function streamAnalyst(e) {
+    e.preventDefault();
+    if(needsToken){setSettings(true);return;}
+    setAnalystBusy(true);setAnalystOutput('');setError('');
+    try {
+      const response=await fetch('/api/soc/analyst/stream',{method:'POST',
+        headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},
+        body:JSON.stringify({question:analystQuestion})});
+      if(!response.ok)throw Error('Local analyst streaming failed: '+response.status);
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let pending='';
+      while(true){
+        const {done,value}=await reader.read();if(done)break;
+        pending+=decoder.decode(value,{stream:true});
+        const lines=pending.split('\\n');pending=lines.pop();
+        for(const line of lines){if(!line.trim())continue;const data=JSON.parse(line);
+          if(data.error)throw Error(data.error);
+          if(data.token)setAnalystOutput(prev=>prev+data.token);}
+      }
+    }catch(e){setError(e.message);}finally{setAnalystBusy(false);}
+  }
   const [correlation, setCorrelation] = useState(null);
   const [baselineMac, setBaselineMac] = useState('');
   const [baselineIp, setBaselineIp] = useState('');
@@ -254,10 +323,37 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['correlation','SOC Correlation'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['correlation','SOC Correlation'],['operations','Threat Operations'],['analyst','AI Analyst'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',correlation:'SOC Correlation',kali:'Kali Security Lab'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',correlation:'SOC Correlation',operations:'Threat Operations',analyst:'AI Analyst',kali:'Kali Security Lab'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
+          {socTab==='analyst'&&<div className="soc-result">
+            <strong>Local Ollama streaming analyst</strong><p>Defensive explanation only. The model cannot execute tools.</p>
+            <form onSubmit={streamAnalyst}><textarea value={analystQuestion} onChange={e=>setAnalystQuestion(e.target.value)} maxLength={4000} placeholder="Ask about an investigation or defensive concept" required/>
+            <button disabled={analystBusy}>{analystBusy?'Streaming...':'Ask local analyst'}</button></form>
+            <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{analystOutput}</pre>
+          </div>}
+          {socTab==='operations'&&<div className="soc-result">
+            <div className="soc-events-title"><strong>Offline threat investigations</strong><button onClick={refreshOperations}>Refresh</button></div>
+            <p>ARP conflicts, DNS responder patterns, SYN rates and multi-port contacts are observations, not confirmed attacks.</p>
+            <form onSubmit={analyzeThreatCapture}><input type="file" accept=".pcap,.pcapng" onChange={e=>setThreatFile(e.target.files?.[0]||null)}/>
+            <button disabled={threatBusy}>{threatBusy?'Analyzing...':'Analyze offline capture'}</button></form>
+            <form onSubmit={createIncident}><input value={caseTitle} onChange={e=>setCaseTitle(e.target.value)} placeholder="Incident title" required maxLength={160}/>
+              <select value={caseSeverity} onChange={e=>setCaseSeverity(e.target.value)}><option>info</option><option>low</option><option>medium</option><option>high</option></select>
+              <input value={caseAnalysisId} onChange={e=>setCaseAnalysisId(e.target.value)} placeholder="Optional analysis ID" inputMode="numeric"/>
+              <button>Create investigation case</button></form>
+            <label>Case status<select value={caseStatus} onChange={e=>setCaseStatus(e.target.value)}><option>open</option><option>investigating</option><option>resolved</option><option>dismissed</option></select></label>
+            <label>Case note<input value={caseNote} onChange={e=>setCaseNote(e.target.value)} maxLength={1000}/></label>
+            {(operations?.analyses||[]).map(a=><div className="soc-event" key={a.id}><strong>Analysis #{a.id} · {a.filename}</strong><small>{a.packet_count} packets · peak {a.peak_packets_per_second} packets/s</small>
+              <small>Protocol counts: {JSON.stringify(a.protocols)}</small>
+              {a.findings.map((f,i)=><small key={i}>{f.severity} · {f.kind} · {f.subject}: {f.explanation}</small>)}</div>)}
+            {(operations?.cases||[]).map(c=><div className="soc-event" key={c.id}><strong>Case #{c.id}: {c.title} · {c.status}</strong><small>{c.severity} · {c.evidence.length} observations</small>
+              <button onClick={()=>updateIncident(c.id)}>Update status / note</button>
+              <button onClick={()=>reviewIncident(c.id)}>Local AI review</button>
+              <button onClick={async()=>{try{const report=await request('/soc/operations/cases/'+c.id+'/report');setAiCaseReview(prev=>({...prev,[c.id]:JSON.stringify(report,null,2)}));}catch(e){setError(e.message);}}}>Show report</button>
+              {aiCaseReview[c.id]&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{aiCaseReview[c.id]}</pre>}
+            </div>)}
+          </div>}
           {socTab==='correlation'&&<div className="soc-result">
             <div className="soc-events-title"><strong>Device baselines and offline evidence correlation</strong><button onClick={refreshCorrelation}>Refresh correlation</button></div>
             <p>Manual baselines are assertions, not proof of device identity. Packet IP matches are not verified attribution.</p>
