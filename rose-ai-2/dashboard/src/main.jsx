@@ -88,7 +88,7 @@ function App() {
       while(true){
         const {done,value}=await reader.read();if(done)break;
         pending+=decoder.decode(value,{stream:true});
-        const lines=pending.split('\\n');pending=lines.pop();
+        const lines=pending.split('\n');pending=lines.pop();
         for(const line of lines){if(!line.trim())continue;const data=JSON.parse(line);
           if(data.error)throw Error(data.error);
           if(data.token)setAnalystOutput(prev=>prev+data.token);}
