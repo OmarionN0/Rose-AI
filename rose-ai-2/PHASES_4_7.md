@@ -1,0 +1,47 @@
+# R.O.S.E. AI 2.0 — Phases 4–7
+
+Implemented on \`feature/rose-ai-2-core\`. All SOC endpoints use existing bearer-token authentication; \`ROSE_DEV_NO_AUTH=true\` remains loopback-client-only. No new dependencies, allowlist changes or active network permissions.
+
+## Phase 4 — Passive spoofing indicators
+
+\`core/threat_detection.py\` analyzes bounded offline PCAP/PCAPNG frames for conflicting IPv4 ARP claims and multiple DNS responder IPs. These are **heuristic observations**, not proof of ARP/DNS/MAC spoofing. MAC spoofing cannot be confirmed from packet metadata alone. DNS contents and signatures are not verified.
+
+## Phase 5 — Traffic anomaly indicators
+
+The same offline detector summarizes SYN-only packet volume, contact with multiple destination/port pairs, UDP destination-port-53 request volume, and one-second packet-rate spikes. Thresholds are intentionally conservative and require analyst review. **No active load test or DDoS generator is included**: implementing lab-only active traffic requires a separate approval and isolated-network enforcement. Synthetic offline PCAP fixtures provide safe regression testing.
+
+## Phase 6 — Local AI security analyst
+
+\`POST /soc/operations/ai/review\` accepts \`{"case_id":1}\` and returns an evidence-grounded, non-executing local Ollama case review. \`POST /soc/analyst/stream\` accepts \`{"question":"..."}\` and streams newline-delimited JSON token events from the loopback-only Ollama endpoint. Neither route can execute tools, commands or network actions. Treat model output as an unverified interpretation.
+
+## Phase 7 — SOC cases, timeline and reports
+
+\`POST /soc/operations/analyze\` accepts \`{"filename":"authorized.pcap","content_base64":"..."}\`, max 4 MiB, and persists **metadata only**. \`GET /soc/operations/overview\` returns the latest 30 analyses and 100 cases. \`POST /soc/operations/cases\` creates a manually initiated investigation with title, severity, optional analysis ID and note. \`POST /soc/operations/cases/{case_id}/update\` updates status and note. \`GET /soc/operations/cases/{case_id}/report\` exports structured JSON evidence and conclusions. The React SOC tabs **Threat Operations** and **AI Analyst** expose these workflows.
+
+No automatic blocking, spoofing, packet interception, traffic generation, credential collection, unauthorized scans, or model-driven execution is introduced.
+
+## Run and verify
+
+\`\`\`bash
+cd ~/ROSE-AI-2
+git switch feature/rose-ai-2-core
+git pull --ff-only
+cd rose-ai-2
+source .venv/bin/activate
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q
+export ROSE_DEV_NO_AUTH=true
+python -m uvicorn core.main:app --host 127.0.0.1 --port 8010
+\`\`\`
+
+In a second terminal:
+
+\`\`\`bash
+cd ~/ROSE-AI-2/rose-ai-2/dashboard
+npm run dev
+\`\`\`
+
+Import an authorized offline capture in **Cybersecurity SOC → Threat Operations**, review observations and create a case. Use **AI Analyst** for local streaming explanations. Reports are JSON rather than PDF.
+
+## Known limitations
+
+This is an initial, bounded implementation, not a production SIEM or comprehensive intrusion detection system. PCAPNG parsing is limited by the existing parser. DNS detection currently uses ports and responder addresses rather than full DNS answer validation. Live sensor collection, active lab-only load testing, richer timelines and analyst export formats remain future work. Attribution is not verified; packet timestamps and capture completeness affect interpretation.
