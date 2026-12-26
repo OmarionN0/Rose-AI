@@ -21,6 +21,10 @@ def setup(db):
         id INTEGER PRIMARY KEY, created REAL NOT NULL, updated REAL NOT NULL,
         title TEXT NOT NULL, status TEXT NOT NULL, severity TEXT NOT NULL,
         analysis_id INTEGER, evidence TEXT NOT NULL, notes TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS incident_events (
+        id INTEGER PRIMARY KEY, case_id INTEGER NOT NULL, created REAL NOT NULL,
+        event_type TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_incident_events_case ON incident_events(case_id, id)")
 
 
 class CaptureInput(BaseModel):
@@ -80,6 +84,8 @@ def create_case(payload: CaseInput):
         cur = db.execute("""INSERT INTO incident_cases(created,updated,title,status,severity,analysis_id,evidence,notes)
             VALUES(?,?,?,?,?,?,?,?)""",(now,now,payload.title.strip(),"open",payload.severity,payload.analysis_id,
                                        json.dumps(evidence),payload.note))
+        db.execute("INSERT INTO incident_events(case_id,created,event_type,status,note) VALUES(?,?,?,?,?)",
+                   (cur.lastrowid,now,"created","open",payload.note))
     return {"id":cur.lastrowid,"created":True,"status":"open","evidence_count":len(evidence)}
 
 
@@ -92,10 +98,15 @@ class CaseUpdate(BaseModel):
 def update_case(case_id: int,payload: CaseUpdate):
     with database() as db:
         setup(db)
-        cur = db.execute("UPDATE incident_cases SET status=?,notes=?,updated=? WHERE id=?",
-                         (payload.status,payload.note,time.time(),case_id))
-        if not cur.rowcount:
+        previous = db.execute("SELECT status,notes FROM incident_cases WHERE id=?",(case_id,)).fetchone()
+        if previous is None:
             raise HTTPException(404,"Case not found")
+        now = time.time()
+        db.execute("UPDATE incident_cases SET status=?,notes=?,updated=? WHERE id=?",
+                   (payload.status,payload.note if payload.note else previous[1],now,case_id))
+        db.execute("INSERT INTO incident_events(case_id,created,event_type,status,note) VALUES(?,?,?,?,?)",
+                   (case_id,now,"status_changed" if previous[0]!=payload.status else "note_updated",
+                    payload.status,payload.note))
     return {"updated":True,"id":case_id,"status":payload.status}
 
 
@@ -104,12 +115,15 @@ def report(case_id: int):
     with database() as db:
         setup(db)
         row = db.execute("SELECT title,status,severity,analysis_id,evidence,notes,created,updated FROM incident_cases WHERE id=?",(case_id,)).fetchone()
+        events = db.execute("SELECT id,created,event_type,status,note FROM incident_events WHERE case_id=? ORDER BY id LIMIT 500",(case_id,)).fetchall()
     if row is None:
         raise HTTPException(404,"Case not found")
     title,status,severity,analysis_id,evidence,notes,created,updated = row
     return {"case_id":case_id,"title":title,"status":status,"severity":severity,
             "analysis_id":analysis_id,"findings":json.loads(evidence),"notes":notes,
             "created":created,"updated":updated,
+            "timeline":[{"id":i,"created":t,"type":kind,"status":state,"note":note}
+                        for i,t,kind,state,note in events],
             "conclusion":"Observations only. No verified attack, attribution or root cause established.",
             "executed":False}
 
