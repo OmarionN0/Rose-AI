@@ -127,3 +127,7 @@ app.include_router(ghost_router)
 # Authenticated offline capture metadata analysis; no live sniffing.
 from .packet_analysis import router as packets_router
 app.include_router(packets_router)
+
+# Manual device baselines and passive evidence-qualified SOC correlation.
+from .soc_correlation import router as correlation_router
+app.include_router(correlation_router)
