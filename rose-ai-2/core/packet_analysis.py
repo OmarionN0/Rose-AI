@@ -28,9 +28,9 @@ def frames(raw):
     if len(raw) < 12:
         raise ValueError("Invalid or truncated capture")
     magic = raw[:4]
-    if magic in (b"\\xd4\\xc3\\xb2\\xa1", b"\\xa1\\xb2\\xc3\\xd4",
-                 b"\\x4d\\x3c\\xb2\\xa1", b"\\xa1\\xb2\\x3c\\x4d"):
-        endian = "<" if magic in (b"\\xd4\\xc3\\xb2\\xa1", b"\\x4d\\x3c\\xb2\\xa1") else ">"
+    if magic in (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4",
+                 b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d"):
+        endian = "<" if magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1") else ">"
         if len(raw) < 24:
             raise ValueError("Truncated PCAP header")
         linktype = struct.unpack_from(endian + "I", raw, 20)[0]
@@ -46,10 +46,10 @@ def frames(raw):
             count += 1
             if count > MAX_PACKETS:
                 raise ValueError("Too many packets")
-            yield sec + fraction / (1e9 if magic in (b"\\x4d\\x3c\\xb2\\xa1", b"\\xa1\\xb2\\x3c\\x4d") else 1e6), linktype, raw[pos:pos + incl]
+            yield sec + fraction / (1e9 if magic in (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d") else 1e6), linktype, raw[pos:pos + incl]
             pos += incl
         return
-    if magic != b"\\x0a\\x0d\\x0d\\x0a":
+    if magic != b"\x0a\x0d\x0d\x0a":
         raise ValueError("Unsupported capture format")
     pos = 0
     endian = None
@@ -62,7 +62,7 @@ def frames(raw):
             if pos + 28 > len(raw):
                 raise ValueError("Truncated section header")
             bom = raw[pos+8:pos+12]
-            endian = "<" if bom == b"\\x4d\\x3c\\x2b\\x1a" else ">" if bom == b"\\x1a\\x2b\\x3c\\x4d" else None
+            endian = "<" if bom == b"\x4d\x3c\x2b\x1a" else ">" if bom == b"\x1a\x2b\x3c\x4d" else None
             if endian is None:
                 raise ValueError("Invalid PCAPNG byte order")
             interfaces = []
