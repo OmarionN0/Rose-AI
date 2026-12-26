@@ -123,3 +123,7 @@ from .network_discovery import router as network_router
 app.include_router(network_router)
 from .ghost_detection import router as ghost_router
 app.include_router(ghost_router)
+
+# Authenticated offline capture metadata analysis; no live sniffing.
+from .packet_analysis import router as packets_router
+app.include_router(packets_router)
