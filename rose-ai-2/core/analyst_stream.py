@@ -49,7 +49,7 @@ def stream_tokens(question):
                     prefix = pending.lstrip().lower()
                     if "<think>".startswith(prefix) or (prefix.startswith("<think>") and "</think>" not in prefix):
                         continue
-                    cleaned = public_answer(pending)
+                    cleaned = public_answer(pending,strip=False)
                     if cleaned:
                         yield json.dumps({"token":cleaned,"executed":False})+"\n"
                     pending = ""
