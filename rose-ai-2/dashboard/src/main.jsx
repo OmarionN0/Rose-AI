@@ -38,6 +38,11 @@ function App() {
     try { await request('/soc/operations/cases/'+id+'/update',{method:'POST',body:JSON.stringify({status:opsCaseStatus,note:opsCaseNote})});await refreshOps(); }
     catch(e){setError(e.message);}
   }
+  async function linkOpsCase(id) {
+    if(!opsAnalysisId){setError('Select a capture analysis before linking a case.');return;}
+    try{await request('/soc/operations/cases/'+id+'/link-analysis',{method:'POST',body:JSON.stringify({analysis_id:Number(opsAnalysisId)})});await refreshOps();}
+    catch(e){setError(e.message);}
+  }
   async function showOpsReport(id) {
     try {const data=await request('/soc/operations/cases/'+id+'/report');setOpsCaseDetails(prev=>({...prev,[id]:JSON.stringify(data,null,2)}));}
     catch(e){setError(e.message);}
@@ -59,7 +64,8 @@ function App() {
       const bytes = new Uint8Array(await opsFile.arrayBuffer());
       let binary = '';
       for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
-      await request('/soc/operations/analyze',{method:'POST',body:JSON.stringify({filename:opsFile.name,content_base64:btoa(binary)})});
+      const result=await request('/soc/operations/analyze',{method:'POST',body:JSON.stringify({filename:opsFile.name,content_base64:btoa(binary)})});
+      setOpsAnalysisId(String(result.analysis_id));
       await refreshOps();
     } catch(e) { setError(e.message); }
   }
@@ -73,7 +79,8 @@ function App() {
   async function askOps(e) {
     e.preventDefault();
     try {
-      const response = await fetch('/api/soc/analyst/stream',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({question:opsQuestion})});
+      setOpsAnswer('');setError('');
+      const response = await fetch('/api/soc/analyst/stream',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({question:opsQuestion,analysis_id:opsAnalysisId?Number(opsAnalysisId):null})});
       if (!response.ok) throw Error('Analyst unavailable');
       if (!response.body) throw Error('Streaming unavailable');
       const reader=response.body.getReader(), decoder=new TextDecoder();
@@ -333,6 +340,7 @@ function App() {
               <button>Create case</button></form>
             <label>Update status<select value={opsCaseStatus} onChange={e=>setOpsCaseStatus(e.target.value)}><option value="open">Open</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select></label>
             <label>Investigation note<input value={opsCaseNote} onChange={e=>setOpsCaseNote(e.target.value)} maxLength={1000}/></label>
+            <p>Analyst context: {opsAnalysisId?'Analysis #'+opsAnalysisId:'No capture selected; general guidance only'}</p>
             <form onSubmit={askOps}><input value={opsQuestion} onChange={e=>setOpsQuestion(e.target.value)} placeholder="Ask local defensive analyst" required/><button>Stream analyst response</button></form>
             <pre style={{whiteSpace:'pre-wrap'}}>{opsAnswer}</pre>
             {(ops?.analyses||[]).map(a=><div className="soc-event" key={a.id}><strong>{a.filename}: {a.packet_count} packets</strong>
@@ -341,6 +349,7 @@ function App() {
               {a.findings.map((f,i)=><small key={i}>{f.kind}: {f.explanation}</small>)}</div>)}
             {(ops?.cases||[]).map(c=><div className="soc-event" key={c.id}><strong>Case {c.id}: {c.title}</strong><small>{c.status} · {c.severity} · linked analysis {c.analysis_id||'none'}</small>
               <button onClick={()=>updateOpsCase(c.id)}>Update case</button>
+              <button onClick={()=>linkOpsCase(c.id)}>Link selected analysis</button>
               <button onClick={()=>showOpsReport(c.id)}>View JSON report</button>
               <button onClick={()=>reviewOpsCase(c.id)}>Local AI case review</button>
               {opsCaseDetails[c.id]&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{opsCaseDetails[c.id]}</pre>}</div>)}
