@@ -17,7 +17,7 @@ SYSTEM_PROMPT = (
 def public_answer(value: str) -> str:
     """Exclude Qwen reasoning channels and tagged think blocks from user output."""
     value = re.sub(r"(?is)<think>.*?</think>", "", value)
-    value = re.sub(r"(?is)^\\s*<think>.*$", "", value)
+    value = re.sub(r"(?is)^\s*<think>.*$", "", value)
     value = re.sub(r"(?is)<think>.*$", "", value)
     return value.strip()
 
