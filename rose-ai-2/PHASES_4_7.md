@@ -51,3 +51,13 @@ This is an initial, bounded implementation, not a production SIEM or comprehensi
 The Threat Operations tab now links cases to an explicitly selected capture analysis, allows severity selection, updates case status and notes, displays structured JSON reports and invokes local AI case review. Its analyst view consumes NDJSON incrementally, and its analysis list displays the first 30 one-second traffic buckets as a textual timeline. This is a preliminary timeline, not a chart or a full forensic event sequence.
 
 Active isolated-lab load generation is intentionally not exposed: the approved passive implementation does not have a proven isolated-network enforcement mechanism or a bounded traffic-generation harness. This remains incomplete until a separately reviewed lab-only design and tests exist.
+
+## Capture-to-analyst integration
+
+Importing an offline capture in Threat Operations automatically selects its saved analysis. The authenticated streaming endpoint accepts an optional analysis ID, retrieves bounded stored metadata and supplies that context to the local model. No raw capture bytes, commands or credentials are passed to the model. Without a selected analysis, the analyst cannot infer an uploaded file.
+
+Existing cases can be linked to a selected analysis with the Link selected analysis control. This refreshes stored findings and records an analysis_linked audit event. AI case reviews include linked capture metadata when available. Findings remain unverified observations.
+
+Ollama requests use think=false and a /no_think instruction. Tagged reasoning blocks are filtered, including split streaming chunks. The endpoint returns a safe error if the local Ollama service is unavailable. Confirm ollama serve is running and ROSE_OLLAMA_MODEL is installed. Models may not always obey formatting instructions; review responses.
+
+Tests cover stored capture context, invalid IDs, case linking and reasoning suppression.
