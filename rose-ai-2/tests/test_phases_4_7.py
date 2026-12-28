@@ -71,6 +71,14 @@ def test_offline_analysis_and_case_lifecycle(monkeypatch,tmp_path):
         final = client.get(f"/soc/operations/cases/{case_id}/report").json()
         assert final["notes"] == "Reviewing benign explanations"
         assert len(final["timeline"]) == 3
+        linked=client.post(f"/soc/operations/cases/{case_id}/link-analysis",
+            json={"analysis_id":analysis_id})
+        assert linked.status_code==200,linked.text
+        linked_report=client.get(f"/soc/operations/cases/{case_id}/report").json()
+        assert linked_report["analysis_id"]==analysis_id
+        assert linked_report["timeline"][-1]["type"]=="analysis_linked"
+        assert client.post(f"/soc/operations/cases/{case_id}/link-analysis",
+            json={"analysis_id":99999999}).status_code==404
         assert "No verified attack" in report.json()["conclusion"]
         assert client.post("/soc/operations/scan",json={"target":"8.8.8.8"}).status_code==404
 
@@ -86,3 +94,33 @@ def test_stream_is_local_and_never_executes():
         tokens=list(stream_tokens("Explain defensive analysis"))
     assert json.loads(tokens[0])["executed"] is False
     assert json.loads(tokens[-1])["done"] is True
+
+
+def test_grounded_analyst_uses_stored_capture(monkeypatch,tmp_path):
+    from core import soc
+    from core import analyst_stream
+    monkeypatch.setattr(soc,"DB",tmp_path/"grounded.sqlite3")
+    monkeypatch.setenv("ROSE_DEV_NO_AUTH","true")
+    with TestClient(app,client=("127.0.0.1",12345)) as client:
+        saved=client.post("/soc/operations/analyze",json={
+            "filename":"sample.pcap","content_base64":base64.b64encode(pcap([])).decode()})
+        assert saved.status_code==200
+        aid=saved.json()["analysis_id"]
+        observed=[]
+        def fake_stream(question):
+            observed.append(question)
+            yield json.dumps({"token":"No configured thresholds met","executed":False})+"\n"
+            yield json.dumps({"done":True,"executed":False})+"\n"
+        monkeypatch.setattr(analyst_stream,"stream_tokens",fake_stream)
+        response=client.post("/soc/analyst/stream",json={"question":"Analyze uploaded file","analysis_id":aid})
+        assert response.status_code==200
+        assert "sample.pcap" in observed[0]
+        assert "packet_count" in observed[0]
+        assert "No configured thresholds met" in response.text
+        assert client.post("/soc/analyst/stream",json={"question":"Review","analysis_id":9999999}).status_code==404
+
+
+def test_reasoning_not_returned_by_local_model():
+    from core.ollama_client import public_answer
+    assert public_answer("<think>secret internal reasoning</think>\nFinal answer")=="Final answer"
+    assert public_answer("<think>unfinished private reasoning")==""
