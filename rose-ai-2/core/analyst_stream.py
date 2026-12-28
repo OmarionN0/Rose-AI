@@ -26,11 +26,11 @@ def stream_tokens(question):
         "messages":[{"role":"system","content":SYSTEM_PROMPT+" Explain defensive cybersecurity concepts only; never claim tool execution."},
                     {"role":"user","content":"/no_think\n"+question}],
         "options":{"temperature":0.3,"num_predict":512}}).encode()
-    req = urllib.request.Request(local_endpoint()+"/api/chat",data=payload,method="POST",
-                                 headers={"Content-Type":"application/json"})
     total = 0
     pending = ''
     try:
+        req = urllib.request.Request(local_endpoint()+"/api/chat",data=payload,method="POST",
+                                     headers={"Content-Type":"application/json"})
         with urllib.request.urlopen(req,timeout=45) as response:
             for line in response:
                 if len(line)>65536:
@@ -46,7 +46,8 @@ def stream_tokens(question):
                     return
                 if chunk:
                     pending += chunk
-                    if pending.lstrip().lower().startswith("<think>") and "</think>" not in pending.lower():
+                    prefix = pending.lstrip().lower()
+                    if "<think>".startswith(prefix) or (prefix.startswith("<think>") and "</think>" not in prefix):
                         continue
                     cleaned = public_answer(pending)
                     if cleaned:
