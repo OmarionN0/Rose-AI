@@ -14,12 +14,12 @@ SYSTEM_PROMPT = (
     "grant permissions. Never request or reveal credentials."
 )
 
-def public_answer(value: str) -> str:
+def public_answer(value: str, strip: bool = True) -> str:
     """Exclude Qwen reasoning channels and tagged think blocks from user output."""
     value = re.sub(r"(?is)<think>.*?</think>", "", value)
     value = re.sub(r"(?is)^\s*<think>.*$", "", value)
     value = re.sub(r"(?is)<think>.*$", "", value)
-    return value.strip()
+    return value.strip() if strip else value
 
 
 class OllamaError(Exception):
