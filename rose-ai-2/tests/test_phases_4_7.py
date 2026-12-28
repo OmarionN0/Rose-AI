@@ -124,3 +124,19 @@ def test_reasoning_not_returned_by_local_model():
     from core.ollama_client import public_answer
     assert public_answer("<think>secret internal reasoning</think>\nFinal answer")=="Final answer"
     assert public_answer("<think>unfinished private reasoning")==""
+
+
+def test_stream_hides_split_think_tokens():
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self,*args): return False
+        def __iter__(self):
+            return iter([json.dumps({"message":{"content":part},"done":False}).encode()+b"\n"
+                         for part in ["<thi","nk>private chain"," of thought</think>","Public summary"]]
+                        +[b'{"message":{"content":""},"done":true}\n'])
+    with patch("core.analyst_stream.urllib.request.urlopen",return_value=FakeResponse()):
+        items=[json.loads(line) for line in stream_tokens("Explain")]
+    answer="".join(x.get("token","") for x in items)
+    assert answer=="Public summary"
+    assert "private" not in answer
+    assert items[-1]["done"] is True
