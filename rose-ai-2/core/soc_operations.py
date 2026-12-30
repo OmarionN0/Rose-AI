@@ -9,6 +9,7 @@ from .main import authorize
 from .soc import database
 from .packet_analysis import MAX_BYTES
 from .threat_detection import inspect
+from .advanced_correlation import correlate_findings
 from .ollama_client import chat as local_chat, OllamaError
 
 router = APIRouter(prefix="/soc/operations", tags=["SOC operations"], dependencies=[Depends(authorize)])
@@ -41,6 +42,7 @@ def analyze_capture(payload: CaptureInput):
         if len(raw) > MAX_BYTES:
             raise ValueError("Capture exceeds 4 MiB")
         result = inspect(raw)
+        result["correlation"] = correlate_findings(result.get("findings", []))
     except (ValueError, binascii.Error) as exc:
         raise HTTPException(422, str(exc))
     with database() as db:
