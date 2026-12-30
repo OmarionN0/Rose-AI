@@ -137,3 +137,7 @@ from .soc_operations import router as operations_router
 app.include_router(operations_router)
 from .analyst_stream import router as analyst_stream_router
 app.include_router(analyst_stream_router)
+
+# Fixed, read-only terminal command catalog; no arbitrary shell access.
+from .terminal import router as terminal_router
+app.include_router(terminal_router)
