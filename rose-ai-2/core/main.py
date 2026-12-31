@@ -145,3 +145,7 @@ app.include_router(terminal_router)
 # Offline IP intelligence with explicit opt-in public geolocation.
 from .ip_intelligence import router as ip_intelligence_router
 app.include_router(ip_intelligence_router)
+
+# Synthetic spoofing exercises; no packet transmission.
+from .spoof_lab import router as spoof_lab_router
+app.include_router(spoof_lab_router)
