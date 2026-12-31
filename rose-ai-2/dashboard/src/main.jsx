@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowUpRight, Bot, BrainCircuit, Check, CheckCircle2, ChevronRight, CircleDot, Command, Cpu, Fingerprint, KeyRound, LockKeyhole, Mail, Menu, MessageCircle, Orbit, PanelLeftClose, RefreshCw, Search, Send, ShieldCheck, Sparkles, Terminal, WandSparkles, X, XCircle } from 'lucide-react';
 import './style.css';
+import NetworkLab from './NetworkLab.jsx';
 
 const starters = [
   { icon: BrainCircuit, label: 'Explore an idea', prompt: 'Help me brainstorm an innovative software project.' },
@@ -325,10 +326,11 @@ function App() {
       <header className="topbar"><div className="top-left"><button className="icon-btn menu-toggle" onClick={() => setSidebar(true)} aria-label="Open navigation"><Menu size={21}/></button><span className="breadcrumb">ROSE <ChevronRight size={13}/> {active === 'workspace' ? 'Workspace' : active === 'soc' ? 'Cybersecurity SOC' : 'Approvals'}</span></div><div className="top-actions"><span className="model-chip"><span className="chip-light"/> QWEN3 4B <span className="chip-muted">/ LOCAL</span></span><span className={'health-chip ' + health}><span className="live-dot"/>{health === 'online' ? 'SYSTEM ONLINE' : health === 'checking' ? 'CHECKING' : 'API OFFLINE'}</span><button className="icon-btn settings-btn" onClick={() => setSettings(true)} aria-label="Connection settings"><KeyRound size={18}/></button></div></header>
       {active === 'soc' ? <main className="workspace soc-view">
         <div className="workspace-head"><div className="eyebrow"><span className="eyebrow-line"/> NETWORK DEFENSE SUITE · READ-ONLY</div><h1>Cybersecurity <span>command.</span></h1><p>Inspect IPs, evaluate firewall observations, review VPN routing, summarize flow records and log incidents. No active scans or blocking actions are performed.</p></div>
-        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['correlation','SOC Correlation'],['operations','Threat Operations'],['kali','Kali Security Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
+        <div className="soc-tabs">{[['ip','IP Intelligence'],['firewall','Firewall Lab'],['vpn','VPN Diagnostics'],['traffic','Traffic Inspector'],['packets','Packet Analysis'],['events','Event Log'],['windows','Windows Live'],['network','Network Discovery'],['ghost','Ghost Detection'],['correlation','SOC Correlation'],['operations','Threat Operations'],['kali','Kali Security Lab'],['hybrid','IP & Spoof Lab']].map(([id,label])=><button key={id} className={socTab===id?'soc-tab active':'soc-tab'} onClick={()=>{setSocTab(id);setSocResult(null);setError('');}}>{label}</button>)}</div>
         <section className="soc-card">
-          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',correlation:'SOC Correlation',operations:'Threat Operations',kali:'Kali Security Lab'})[socTab]}</h2>
+          <h2>{({ip:'IP Intelligence',firewall:'Firewall Rule Comparison',vpn:'VPN Observation Review',traffic:'Traffic Flow Summary',packets:'Offline Packet Analysis',events:'Security Event Log',windows:'Windows Host Telemetry',network:'Network Discovery',ghost:'Ghost Detection',correlation:'SOC Correlation',operations:'Threat Operations',kali:'Kali Security Lab',hybrid:'IP & Spoofing Lab'})[socTab]}</h2>
           <p className="soc-hint">All data is processed by your authenticated local backend. Only authorized lab data should be submitted.</p>
+          {socTab==='hybrid'&&<NetworkLab request={request}/>}
           {socTab==='operations'&&<div className="soc-result">
             <h3>Offline threat operations</h3>
             <p>ARP and DNS anomalies, SYN volume, traffic spikes, incident cases and local AI. All findings require review.</p>
